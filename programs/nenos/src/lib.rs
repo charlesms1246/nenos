@@ -202,6 +202,8 @@ pub mod nenos {
     ) -> Result<()> {
         let a = ctx.accounts;
         require_only_load(&a.instructions)?;
+        // The card service must never be able to load alone, even if its key is placed in a seat.
+        require_keys_neq!(a.human.key(), a.card_service.key(), NenosError::NotAllowed);
         require!(amount > 0, NenosError::ZeroAmount);
         require_keys_neq!(a.destination.key(), a.vault.key(), NenosError::PaysVault);
 
