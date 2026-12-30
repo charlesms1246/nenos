@@ -1,4 +1,5 @@
-// For the day someone breaks in. Run it with the card service stopped. Every command can be run again.
+// For the day someone breaks in. Run it with the card service stopped, on a clean computer: the admin key must never
+// touch the server that was broken into. Every command can be run again.
 //   node --env-file=.env.local src/incident.ts <command>
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
@@ -19,9 +20,22 @@ const HELP = `set-signer --new <address> --admin <key file>   1. replaces the ca
 freeze-all                                      2. freezes every card. Needs the NEW Vibed key
 report --since <time, such as 2027-01-31T10:00Z>  3. loads since then and what is owed, for each owner`;
 
-/** Freezes every card that Vibed has not closed. Returns those that still work. */
+/** Freezes every card that Vibed has not closed. Returns those that still work, and orders that may still become a card. */
 export async function freezeAll(store: Store, vibed: Vibed): Promise<string[]> {
   const usable: string[] = [];
+  // Vibed may have made a card that the service never got to see.
+  for (const r of store.requestsIn("sent", "landed")) {
+    if (r.kind !== "card") continue;
+    try {
+      const p = await vibed.payment(r.paymentId!);
+      if (p.status === "failed" || p.status === "expired") continue;
+      if (!p.cardId) throw new Error("no card yet");
+      // The service keeps this row, and so the freeze, when it sees the card later.
+      store.addCard({ id: p.cardId, org: r.org, seat: r.seat, holderSeq: r.holderSeq, holder: r.holder, type: r.cardType, frozenBy: null, left: false });
+    } catch {
+      usable.push(`order ${r.id}`);
+    }
+  }
   for (const card of store.cards({})) {
     if (card.frozenBy === "closed") continue;
     try {

@@ -67,6 +67,12 @@ const alarm = new Alarm({
 
 // "node src/main.ts accept" after a planned change, such as a new program version.
 if (process.argv[2] === "accept") alarm.accept();
+// "node src/main.ts accept-card <card id>" after checking with the company whose card it is.
+if (process.argv[2] === "accept-card") {
+  alarm.acceptCard(process.argv[3] ?? "");
+  log(`accepted card ${process.argv[3]}`);
+  process.exit();
+}
 for (;;) {
   // Another service calls a person when this stops coming.
   const beat = process.env.HEARTBEAT_URL;

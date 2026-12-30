@@ -25,8 +25,10 @@ export function createRelay(vibed: Vibed, token: string, file = ":memory:") {
     const ids = await vibed.recentPayments();
     const known = (id: string) => db.prepare("select 1 from payment where id = ?").get(id) !== undefined;
     const missed = ids.length >= LIST && !ids.some(known);
-    for (const id of ids) if (!known(id)) db.prepare("insert into payment values (?, ?)").run(id, (await vibed.payment(id)).payAddress);
+    // Written first, because reading the payments may stop halfway.
     if (missed) db.prepare("insert into gap values (?)").run(Date.now());
+    // Oldest first, so that stopping halfway leaves no hole behind a payment we know.
+    for (const id of ids.reverse()) if (!known(id)) db.prepare("insert into payment values (?, ?)").run(id, (await vibed.payment(id)).payAddress);
   })().finally(() => { reading = null; }));
 
   async function find(address: string): Promise<Match | null> {

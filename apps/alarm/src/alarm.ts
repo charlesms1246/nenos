@@ -39,6 +39,7 @@ export class Alarm {
     this.#db.exec(`
       create table if not exists load (pay_address text not null, created_at integer not null, done integer not null default 0, primary key (pay_address, created_at)) strict;
       create table if not exists card_order (place text primary key, pay_address text not null, card text) strict;
+      create table if not exists odd_card (card text primary key, place text not null, accepted integer not null default 0) strict;
       create table if not exists setting (name text primary key, value text not null) strict;
     `);
   }
@@ -77,6 +78,12 @@ export class Alarm {
   /** Makes the present settings the right ones, after a person has checked a change. */
   accept() {
     this.#db.exec("delete from setting");
+  }
+
+  /** A person has checked that this reported card belongs to the seat it was reported for. */
+  acceptCard(card: string) {
+    const { changes } = this.#db.prepare("update odd_card set accepted = 1 where card = ?").run(card);
+    if (!changes) throw new Error(`no problem was reported for card ${card}`);
   }
 
   async #settings() {
@@ -126,7 +133,7 @@ export class Alarm {
       }
       this.#db.prepare("insert or ignore into card_order (place, pay_address) values (?, ?)").run(place, r.payAddress);
       const order = this.#db.prepare("select pay_address, card from card_order where place = ?").get(place)!;
-      if (order.pay_address !== r.payAddress) return ["SECOND CARD for this person. Expected only if Vibed retired the first"];
+      if (order.pay_address !== r.payAddress) return this.#isAccepted(m.cardId, place) ? [] : ["SECOND CARD for this person. Expected only if Vibed retired the first"];
       if (m.cardId && order.card === null) {
         this.#db.prepare("update card_order set card = ? where place = ?").run(m.cardId, place);
         this.#w.note(`New card ${m.cardId} for seat ${r.seatId}.${r.holderSeq} of ${r.org}. Someone above should know about it`);
@@ -135,8 +142,16 @@ export class Alarm {
     }
     // Only an order says whose card it is. A top-up never does.
     const owner = m.cardId && this.#db.prepare("select place from card_order where card = ?").get(m.cardId)?.place;
+    if (!owner && this.#isAccepted(m.cardId, place)) return [];
     if (!owner) return [`UNKNOWN CARD ${m.cardId}`];
     return owner === place ? [] : [`WRONG CARD ${m.cardId}, which belongs to ${owner}`];
+  }
+
+  /** Remembers the card and the seat it was reported for, so that a person can accept exactly that. */
+  #isAccepted(card: string | null, place: string): boolean {
+    if (!card) return false;
+    this.#db.prepare("insert or ignore into odd_card (card, place) values (?, ?)").run(card, place);
+    return this.#db.prepare("select 1 from odd_card where card = ? and place = ? and accepted = 1").get(card, place) !== undefined;
   }
 
   #howMuch(r: LoadRecord, m: Match): string[] {

@@ -128,3 +128,38 @@ test("a real load is still recognised after 200 newer payment requests", async (
   await alarm.round();
   assert.ok(!pages.some((t) => t.includes("NOT A VIBED PAYMENT")), pages.join());
 });
+
+test("a reading of the payment list that stopped halfway still counts as a gap", async () => {
+  await c.card();
+  await relay.learn();
+  await tap(c, "r1", "50");
+  await sweeps();
+  const card = c.store.cards({})[0]!.id;
+  const ids: string[] = [];
+  for (let i = 0; i < 200; i++) ids.push((await c.vibed.createTopup(`q${i}`, card, 10_000_000n, `q${i}`)).id);
+  await c.fake.control("/fault", { method: "GET", path: `/payments/${ids[100]}$`, status: 429, code: "RATE_LIMITED", times: 1 });
+  await assert.rejects(relay.learn());
+  await relay.learn();
+  await alarm.round();
+  assert.ok(!pages.some((t) => t.includes("NOT A VIBED PAYMENT")), pages.join());
+});
+
+test("an alarm that starts with an empty state file can be told that a reported card is right, and only that one", async () => {
+  await tap(c, "r1", "10", c.member, order);
+  await sweeps();
+  await c.pass(50 * 3600);
+  await sweeps(); // the order's record is closed, so nothing on chain says whose card this is
+  await tap(c, "r2", "50");
+  await sweeps();
+  await alarm.round();
+  assert.match(pages.join(), /UNKNOWN CARD/);
+  alarm.accept(); // for a changed program: says nothing about cards
+  pages.length = 0;
+  await alarm.round();
+  assert.equal(pages.length, 1);
+  alarm.acceptCard(c.store.cards({})[0]!.id);
+  pages.length = 0;
+  await alarm.round();
+  assert.deepEqual(pages, []);
+  assert.throws(() => alarm.acceptCard("other"));
+});
