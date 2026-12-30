@@ -1,0 +1,26 @@
+{
+  "name": "@nenos/client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./owner": "./src/owner.ts"
+  },
+  "scripts": {
+    "generate": "anchor idl build -o idl.json && node generate.ts",
+    "check": "tsc",
+    "kt1": "node kt1.ts"
+  },
+  "dependencies": {
+    "@solana/kit": "^8.6.0"
+  },
+  "devDependencies": {
+    "@codama/nodes-from-anchor": "^1.5.7",
+    "@codama/renderers-js": "^2.9.1",
+    "@types/node": "^26.6.12",
+    "codama": "^1.11.1",
+    "litesvm": "^1.6.6",
+    "typescript": "^7.1.2"
+  }
+}

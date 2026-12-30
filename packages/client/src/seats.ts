@@ -1,0 +1,138 @@
+import {
+  AccountRole,
+  address,
+  getAddressEncoder,
+  getProgramDerivedAddress,
+  getU32Encoder,
+  type AccountMeta,
+  type Address,
+  type FetchAccountConfig,
+  type Instruction,
+} from "@solana/kit";
+import { fetchSeat, type Seat } from "./generated/accounts/index.ts";
+import {
+  getCreateSeatInstruction,
+  getLoadInstructionAsync,
+  getMoveSeatInstruction,
+  getReturnLoadInstruction,
+  getSetHolderInstruction,
+  getSetTermsInstruction,
+  type CreateSeatInput,
+  type LoadAsyncInput,
+  type MoveSeatInput,
+  type ReturnLoadInput,
+  type SetHolderInput,
+  type SetTermsInput,
+} from "./generated/instructions/index.ts";
+import { NENOS_PROGRAM_ADDRESS } from "./generated/programs/index.ts";
+
+const MAX_DEPTH = 8;
+const TOKEN_PROGRAM = address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+const ATA_PROGRAM = address("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
+
+/** Seat ids from a seat up to seat 0. */
+export type SeatPath = readonly number[];
+
+export async function findSeatPda(org: Address, seatId: number): Promise<Address> {
+  const [pda] = await getProgramDerivedAddress({
+    programAddress: NENOS_PROGRAM_ADDRESS,
+    seeds: ["seat", getAddressEncoder().encode(org), getU32Encoder().encode(seatId)],
+  });
+  return pda;
+}
+
+/** The associated USDC account of a wallet. For an org address this is the vault. */
+export async function findUsdcAccount(wallet: Address, mint: Address): Promise<Address> {
+  const [pda] = await getProgramDerivedAddress({
+    programAddress: ATA_PROGRAM,
+    seeds: [wallet, TOKEN_PROGRAM, mint].map((a) => getAddressEncoder().encode(a)),
+  });
+  return pda;
+}
+
+/** Reads a seat and every seat above it from the chain, at `finalized` unless told otherwise. */
+export async function fetchSeatPath(
+  rpc: Parameters<typeof fetchSeat>[0],
+  org: Address,
+  seatId: number,
+  config: FetchAccountConfig = { commitment: "finalized" },
+): Promise<Seat[]> {
+  const seats: Seat[] = [];
+  for (let id = seatId; ; id = seats[seats.length - 1].parent) {
+    if (seats.length === MAX_DEPTH) throw new Error(`Seat ${seatId} is deeper than ${MAX_DEPTH} levels`);
+    seats.push((await fetchSeat(rpc, await findSeatPda(org, id), config)).data);
+    if (id === 0) return seats;
+  }
+}
+
+async function withSeats<T extends Instruction>(
+  instruction: T,
+  org: Address,
+  ids: SeatPath,
+  role: AccountRole.READONLY | AccountRole.WRITABLE,
+): Promise<T> {
+  const seats: AccountMeta[] = await Promise.all(
+    ids.map(async (id) => ({ address: await findSeatPda(org, id), role })),
+  );
+  return { ...instruction, accounts: [...(instruction.accounts ?? []), ...seats] };
+}
+
+type OnSeat<T> = Omit<T, "org" | "seat" | "signerIndex"> & {
+  org: Address;
+  seatId: number;
+  /** The signer's place in the path. Leave out when the owner signs. */
+  signerIndex?: number;
+};
+
+/** `seatId` is `Org.nextSeat`. The new seat starts empty. */
+export async function createSeat(input: OnSeat<CreateSeatInput> & { parentPath: SeatPath }) {
+  const seat = await findSeatPda(input.org, input.seatId);
+  const instruction = getCreateSeatInstruction({ ...input, seat, signerIndex: input.signerIndex ?? 0 });
+  return withSeats(instruction, input.org, input.parentPath, AccountRole.READONLY);
+}
+
+function refuseSeatZero(seatId: number) {
+  if (seatId === 0) throw new Error("Seat 0 can only be changed by the owner tool");
+}
+
+/** `above` runs from the seat's parent to seat 0. Leave it empty when the owner signs. */
+export async function setHolder(input: OnSeat<SetHolderInput> & { above: SeatPath }) {
+  refuseSeatZero(input.seatId);
+  const seat = await findSeatPda(input.org, input.seatId);
+  const instruction = getSetHolderInstruction({ ...input, seat, signerIndex: input.signerIndex ?? 0 });
+  return withSeats(instruction, input.org, input.above, AccountRole.READONLY);
+}
+
+/** `above` as in `setHolder`. A null field stays as it is. */
+export async function setTerms(input: OnSeat<SetTermsInput> & { above: SeatPath }) {
+  refuseSeatZero(input.seatId);
+  const seat = await findSeatPda(input.org, input.seatId);
+  const instruction = getSetTermsInstruction({ ...input, seat, signerIndex: input.signerIndex ?? 0 });
+  return withSeats(instruction, input.org, input.above, AccountRole.READONLY);
+}
+
+/** `signerIndex` is the signer's place in `newParentPath`. `above` may be empty when the owner signs. */
+export async function moveSeat(
+  input: OnSeat<Omit<MoveSeatInput, "newPathLen">> & { newParentPath: SeatPath; above: SeatPath },
+) {
+  const instruction = getMoveSeatInstruction({
+    ...input,
+    seat: await findSeatPda(input.org, input.seatId),
+    newPathLen: input.newParentPath.length,
+    signerIndex: input.signerIndex ?? 0,
+  });
+  return withSeats(instruction, input.org, [...input.newParentPath, ...input.above], AccountRole.READONLY);
+}
+
+/** `path` starts at the seat being loaded. `signerIndex` is the human's place in it. */
+export async function load(input: Omit<LoadAsyncInput, "org"> & { org: Address; path: SeatPath }) {
+  return withSeats(await getLoadInstructionAsync(input), input.org, input.path, AccountRole.WRITABLE);
+}
+
+/** `path` is the first `pathLen` entries of the load record's `path`. */
+export async function returnLoad(
+  input: Omit<ReturnLoadInput, "vault" | "mint"> & { org: Address; mint: Address; path: SeatPath },
+) {
+  const vault = await findUsdcAccount(input.org, input.mint);
+  return withSeats(getReturnLoadInstruction({ ...input, vault }), input.org, input.path, AccountRole.WRITABLE);
+}
