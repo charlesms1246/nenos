@@ -146,6 +146,11 @@ export class Vibed {
     return payment(await this.#call("GET", `/payments/${encodeURIComponent(id)}`));
   }
 
+  /** Test keys only: tells the sandbox that the money for a payment has arrived. */
+  async sandboxPay(id: string): Promise<void> {
+    await this.#call("POST", `/sandbox/payments/${encodeURIComponent(id)}/pay`, {});
+  }
+
   async card(id: string): Promise<Card> {
     return card(await this.#call("GET", `/cards/${encodeURIComponent(id)}`));
   }

@@ -26,16 +26,19 @@ export interface LoadRequest {
   cardId: string | null;
   state: RequestState;
   tx: Uint8Array | null;
-  blockhash: string | null;
+  /** The transaction can no longer land once the chain is past this height. */
+  lastValidHeight: bigint | null;
   signature: string | null;
   createdAt: number;
+  /** The load record on chain has been closed. Nothing is left to do. */
+  recordClosed: boolean;
 }
 
 const COLUMNS: Record<keyof LoadRequest, string> = {
   id: "id", org: "org", seat: "seat", holder: "holder", holderSeq: "holder_seq", signerSeat: "signer_seat",
   kind: "kind", cardType: "card_type", onCard: "on_card", total: "total", paymentId: "payment_id",
-  payAddress: "pay_address", cardId: "card_id", state: "state", tx: "tx", blockhash: "blockhash",
-  signature: "signature", createdAt: "created_at",
+  payAddress: "pay_address", cardId: "card_id", state: "state", tx: "tx", lastValidHeight: "last_valid_height",
+  signature: "signature", createdAt: "created_at", recordClosed: "record_closed",
 };
 
 export interface CardRow {
@@ -46,9 +49,11 @@ export interface CardRow {
   holder: string;
   type: "standard" | "online";
   frozenBy: string | null;
-  /** The holder has left: this card is never unfrozen again. */
+  /** The holder has left or Vibed retired the card. It is never unfrozen or loaded again. */
   left: boolean;
 }
+
+const toSql = (v: LoadRequest[keyof LoadRequest]) => (typeof v === "boolean" ? Number(v) : v);
 
 export class Store {
   #db: DatabaseSync;
@@ -62,7 +67,8 @@ export class Store {
         id text primary key, org text not null, seat integer not null, holder text not null,
         holder_seq integer not null, signer_seat integer not null, kind text not null, card_type text not null,
         on_card integer not null, total integer not null, payment_id text unique, pay_address text unique,
-        card_id text, state text not null, tx blob, blockhash text, signature text, created_at integer not null
+        card_id text, state text not null, tx blob, last_valid_height integer, signature text, created_at integer not null,
+        record_closed integer not null default 0
       ) strict;
       create index if not exists request_state on request (state);
       create table if not exists card (
@@ -73,8 +79,8 @@ export class Store {
         org text not null, seat integer not null, holder_seq integer not null, primary key (org, seat, holder_seq)
       ) strict;
       create table if not exists liability (
-        request_id text primary key references request (id), amount integer not null, reason text not null,
-        return_signature text, cleared_at integer
+        request_id text primary key references request (id), amount integer not null, reason text not null, at integer not null,
+        cleared_at integer
       ) strict;
       create table if not exists seen_event (id text primary key, at integer not null) strict;
     `);
@@ -86,7 +92,7 @@ export class Store {
     const keys = Object.keys(COLUMNS) as (keyof LoadRequest)[];
     this.#db.prepare(
       `insert into request (${keys.map((k) => COLUMNS[k])}) values (${keys.map(() => "?")})`,
-    ).run(...keys.map((k) => r[k]));
+    ).run(...keys.map((k) => toSql(r[k])));
   }
 
   request(id: string): LoadRequest | null {
@@ -98,7 +104,7 @@ export class Store {
   }
 
   requestsIn(...states: RequestState[]): LoadRequest[] {
-    return this.#requests(`state in (${states.map(() => "?")})`, ...states);
+    return this.#requests(`record_closed = 0 and state in (${states.map(() => "?")})`, ...states);
   }
 
   #requests(where: string, ...args: (string | number)[]): LoadRequest[] {
@@ -108,7 +114,8 @@ export class Store {
       id: r.id, org: r.org, seat: Number(r.seat), holder: r.holder, holderSeq: Number(r.holder_seq),
       signerSeat: Number(r.signer_seat), kind: r.kind, cardType: r.card_type, onCard: r.on_card, total: r.total,
       paymentId: r.payment_id, payAddress: r.pay_address, cardId: r.card_id, state: r.state, tx: r.tx,
-      blockhash: r.blockhash, signature: r.signature, createdAt: Number(r.created_at),
+      lastValidHeight: r.last_valid_height, signature: r.signature, createdAt: Number(r.created_at),
+      recordClosed: r.record_closed === 1n,
     }));
   }
 
@@ -117,23 +124,23 @@ export class Store {
     const keys = Object.keys(set) as (keyof LoadRequest)[];
     const res = this.#db.prepare(
       `update request set state = ?${keys.map((k) => `, ${COLUMNS[k]} = ?`).join("")} where id = ? and state = ?`,
-    ).run(to, ...keys.map((k) => set[k]!), id, from);
+    ).run(to, ...keys.map((k) => toSql(set[k]!)), id, from);
     return res.changes === 1;
   }
 
   /** Records what we owe and moves the request in one step, so neither can exist without the other. */
-  owe(id: string, from: RequestState, amount: bigint, reason: string): boolean {
+  owe(id: string, from: RequestState, amount: bigint, reason: string, now: number): boolean {
     return this.#atomically(() => {
       if (!this.move(id, from, "owed")) return false;
-      this.#db.prepare("insert into liability (request_id, amount, reason) values (?, ?, ?)").run(id, amount, reason);
+      this.#db.prepare("insert into liability (request_id, amount, reason, at) values (?, ?, ?, ?)").run(id, amount, reason, now);
       return true;
     });
   }
 
-  clearDebt(id: string, signature: string, now: number): boolean {
+  clearDebt(id: string, now: number): boolean {
     return this.#atomically(() => {
       if (!this.move(id, "owed", "returned")) return false;
-      this.#db.prepare("update liability set return_signature = ?, cleared_at = ? where request_id = ?").run(signature, now, id);
+      this.#db.prepare("update liability set cleared_at = ? where request_id = ?").run(now, id);
       return true;
     });
   }
@@ -145,6 +152,33 @@ export class Store {
     );
     q.setReadBigInts(true);
     return (q.all(org ?? null) as any[]).map((r) => ({ requestId: r.request_id, org: r.org, amount: r.amount, reason: r.reason }));
+  }
+
+  /** Card orders Vibed refused since a moment. Too many make Vibed pause that card type for everyone. */
+  refusedOrders(type: "standard" | "online", since: number): number {
+    return Number(this.#db.prepare(
+      `select count(*) as n from liability l join request r on r.id = l.request_id
+       where r.kind = 'card' and r.card_type = ? and l.at > ?`,
+    ).get(type, since)!.n);
+  }
+
+  /** Requests for one person in one seat. */
+  requestsOf(org: string, seat: number, holderSeq: number): LoadRequest[] {
+    return this.#requests("org = ? and seat = ? and holder_seq = ?", org, seat, holderSeq);
+  }
+
+  /** The card itself is finished: cancelled or retired by Vibed. There is nothing left to freeze. */
+  closeCard(id: string) {
+    this.#db.prepare("update card set left = 1, frozen_by = 'closed' where id = ?").run(id);
+  }
+
+  /** The person is gone but the card still works, so it has to be frozen. */
+  markLeaver(id: string) {
+    this.#db.prepare("update card set left = 1 where id = ?").run(id);
+  }
+
+  leaversToFreeze(): string[] {
+    return this.#db.prepare("select id from card where left = 1 and frozen_by is null").all().map((r) => r.id as string);
   }
 
   addCard(c: CardRow) {

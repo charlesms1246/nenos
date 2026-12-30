@@ -1,0 +1,150 @@
+import {
+  address, appendTransactionMessageInstructions, assertIsSendableTransaction, compileTransaction, createNoopSigner,
+  createTransactionMessage, decompileTransactionMessage, fetchEncodedAccount, getBase64EncodedWireTransaction,
+  getCompiledTransactionMessageDecoder, getPublicKeyFromAddress, getSignatureFromTransaction, getTransactionDecoder,
+  getTransactionEncoder, setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash, verifySignature,
+  type Address, type Blockhash, type Instruction, type Rpc, type Signature, type SolanaRpcApi, type Transaction,
+  type TransactionPartialSigner,
+} from "@solana/kit";
+import {
+  decodeLoadRecord, fetchSeatPath, findLoadRecordPda, findUsdcAccount, getCloseLoadInstructionAsync, load, returnLoad,
+  type LoadRecord, type Seat,
+} from "@nenos/client";
+
+// Phantom may add this program's read-only checks to a transaction it signs.
+const LIGHTHOUSE = address("L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95");
+const COMPUTE_BUDGET = address("ComputeBudget111111111111111111111111111111");
+
+export interface Lifetime { blockhash: Blockhash; lastValidBlockHeight: bigint }
+
+/** What the service needs from Solana. Every read is at `finalized`. */
+export interface Chain {
+  seatPath(org: Address, seat: number): Promise<Seat[]>;
+  record(payAddress: Address): Promise<LoadRecord | null>;
+  lifetime(): Promise<Lifetime>;
+  send(tx: Uint8Array): Promise<void>;
+  /** "landed": the load record exists. "dead": it does not, and the transaction can never land. */
+  outcome(payAddress: Address, lastValidHeight: bigint): Promise<"landed" | "dead" | "unknown">;
+  usdc(wallet: Address): Promise<bigint>;
+}
+
+export function rpcChain(rpc: Rpc<SolanaRpcApi>, mint: Address): Chain {
+  const commitment = "finalized";
+  const recordAt = async (payAddress: Address, minContextSlot?: bigint) => {
+    const [pda] = await findLoadRecordPda({ payAddress });
+    return fetchEncodedAccount(rpc, pda, { commitment, minContextSlot });
+  };
+  return {
+    seatPath: (org, seat) => fetchSeatPath(rpc, org, seat),
+    async record(payAddress) {
+      const account = await recordAt(payAddress);
+      return account.exists ? decodeLoadRecord(account).data : null;
+    },
+    async lifetime() {
+      return (await rpc.getLatestBlockhash({ commitment }).send()).value;
+    },
+    async send(tx) {
+      const decoded = getTransactionDecoder().decode(tx);
+      assertIsSendableTransaction(decoded);
+      await rpc.sendTransaction(getBase64EncodedWireTransaction(decoded), { encoding: "base64", maxRetries: 0n }).send();
+    },
+    async outcome(payAddress, lastValidHeight) {
+      // Height first, record second and no older than it: a record missing after the
+      // last possible block can never appear later.
+      const { blockHeight, absoluteSlot } = await rpc.getEpochInfo({ commitment }).send();
+      const account = await recordAt(payAddress, absoluteSlot);
+      if (account.exists) return "landed";
+      return blockHeight > lastValidHeight ? "dead" : "unknown";
+    },
+    async usdc(wallet) {
+      const at = await fetchEncodedAccount(rpc, await findUsdcAccount(wallet, mint), { commitment });
+      return at.exists ? new DataView(Uint8Array.from(at.data).buffer).getBigUint64(64, true) : 0n;
+    },
+  };
+}
+
+function compile(payer: Address, lifetime: Lifetime, instructions: Instruction[]) {
+  return compileTransaction(appendTransactionMessageInstructions(
+    instructions,
+    setTransactionMessageLifetimeUsingBlockhash(
+      lifetime,
+      setTransactionMessageFeePayer(payer, createTransactionMessage({ version: "legacy" })),
+    ),
+  ));
+}
+
+function computeLimit(units: number): Instruction {
+  const data = new Uint8Array(5);
+  data[0] = 2;
+  new DataView(data.buffer).setUint32(1, units, true);
+  return { programAddress: COMPUTE_BUDGET, data };
+}
+
+const encode = (tx: Transaction) => new Uint8Array(getTransactionEncoder().encode(tx));
+
+/** The unsigned load, for the human's wallet to sign first. */
+export async function buildLoad(input: {
+  service: Address; human: Address; org: Address; mint: Address; payAddress: Address;
+  path: number[]; amount: bigint; holderSeq: number; signerIndex: number; lifetime: Lifetime;
+}): Promise<Uint8Array> {
+  const service = createNoopSigner(input.service);
+  const instruction = await load({
+    cardService: service, human: createNoopSigner(input.human), payer: service, org: input.org, mint: input.mint,
+    payAddress: input.payAddress, path: input.path, amount: input.amount, holderSeq: input.holderSeq,
+    signerIndex: input.signerIndex,
+  });
+  return encode(compile(input.service, input.lifetime, [computeLimit(200_000), instruction]));
+}
+
+function open(tx: Uint8Array) {
+  const { messageBytes, signatures } = getTransactionDecoder().decode(tx);
+  const compiled = getCompiledTransactionMessageDecoder().decode(messageBytes);
+  if (compiled.version !== "legacy") throw new Error("the transaction format was changed");
+  const instructions = decompileTransactionMessage(compiled).instructions as readonly Instruction[];
+  return { messageBytes, signatures, instructions, payer: compiled.staticAccounts[0], blockhash: compiled.lifetimeToken };
+}
+
+const shape = (i: Instruction) =>
+  JSON.stringify([i.programAddress, (i.accounts ?? []).map((a) => [a.address, a.role]), Buffer.from(i.data ?? []).toString("hex")]);
+
+/**
+ * Co-signs a load only if the wallet returned exactly what we built. The one change allowed is
+ * added Lighthouse checks that do not touch our own account.
+ */
+export async function coSign(built: Uint8Array, returned: Uint8Array, human: Address, service: TransactionPartialSigner) {
+  const ours = open(built);
+  const theirs = open(returned);
+  const changed = () => new Error("the signed transaction is not the one we prepared");
+  if (theirs.payer !== ours.payer || theirs.blockhash !== ours.blockhash) throw changed();
+  if (Object.keys(theirs.signatures).sort().join() !== Object.keys(ours.signatures).sort().join()) throw changed();
+  const [added, kept] = [true, false].map((l) => theirs.instructions.filter((i) => (i.programAddress === LIGHTHOUSE) === l));
+  if (kept!.map(shape).join() !== ours.instructions.map(shape).join()) throw changed();
+  if (added!.some((i) => i.accounts?.some((a) => a.address === service.address))) throw changed();
+
+  const signature = theirs.signatures[human];
+  if (!signature || !(await verifySignature(await getPublicKeyFromAddress(human), signature, theirs.messageBytes))) {
+    throw new Error("the wallet's signature is missing or wrong");
+  }
+  return sign(getTransactionDecoder().decode(returned), service);
+}
+
+async function sign(tx: Transaction, service: TransactionPartialSigner): Promise<{ tx: Uint8Array; signature: Signature }> {
+  const [signatures] = await service.signTransactions([tx as Parameters<TransactionPartialSigner["signTransactions"]>[0][0]]);
+  const signed = { ...tx, signatures: { ...tx.signatures, ...signatures } };
+  return { tx: encode(signed), signature: getSignatureFromTransaction(signed) };
+}
+
+/** Sends our own USDC into the vault, which restores the limits. */
+export async function buildReturn(record: LoadRecord, amount: bigint, mint: Address, service: TransactionPartialSigner, lifetime: Lifetime) {
+  const [pda] = await findLoadRecordPda({ payAddress: record.payAddress });
+  const instruction = await returnLoad({
+    sourceAuthority: service, source: await findUsdcAccount(service.address, mint), load: pda, org: record.org, mint,
+    path: record.path.slice(0, record.pathLen), amount,
+  });
+  return sign(compile(service.address, lifetime, [instruction]), service);
+}
+
+export async function buildClose(payAddress: Address, service: TransactionPartialSigner, lifetime: Lifetime) {
+  const [pda] = await findLoadRecordPda({ payAddress });
+  return sign(compile(service.address, lifetime, [await getCloseLoadInstructionAsync({ cardService: service, load: pda })]), service);
+}

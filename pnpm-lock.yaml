@@ -6,7 +6,40 @@ settings:
 
 importers:
 
-  apps/card-service: {}
+  apps/card-service:
+    dependencies:
+      '@nenos/client':
+        specifier: workspace:*
+        version: link:../../packages/client
+      '@solana/kit':
+        specifier: ^8.6.0
+        version: 8.7.0(typescript@7.1.2)
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      litesvm:
+        specifier: ^1.6.6
+        version: 1.6.6(typescript@7.1.2)
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+
+  apps/owner-tool:
+    dependencies:
+      '@nenos/client':
+        specifier: workspace:*
+        version: link:../../packages/client
+      '@solana/kit':
+        specifier: ^8.6.0
+        version: 8.7.0(typescript@7.1.2)
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
 
   packages/client:
     dependencies:

@@ -5,7 +5,7 @@ import { Store, type LoadRequest } from "../src/store.ts";
 const request = (over: Partial<LoadRequest> = {}): LoadRequest => ({
   id: "r1", org: "o", seat: 3, holder: "alice", holderSeq: 1, signerSeat: 3, kind: "topup", cardType: "standard",
   onCard: 100_000_000n, total: 9_007_199_254_740_993n, paymentId: "p1", payAddress: "a1", cardId: "c1",
-  state: "quoted", tx: null, blockhash: null, signature: null, createdAt: 1, ...over,
+  state: "quoted", tx: null, lastValidHeight: null, signature: null, createdAt: 1, recordClosed: false, ...over,
 });
 
 test("a request survives a round trip with exact amounts", () => {
@@ -33,12 +33,12 @@ test("only one caller can move a request out of a state", () => {
 test("a debt is recorded once and stays until it is cleared", () => {
   const s = new Store(":memory:");
   s.addRequest(request({ state: "landed" }));
-  assert.equal(s.owe("r1", "landed", 104_000_000n, "failed"), true);
-  assert.equal(s.owe("r1", "landed", 104_000_000n, "failed"), false);
+  assert.equal(s.owe("r1", "landed", 104_000_000n, "failed", 1), true);
+  assert.equal(s.owe("r1", "landed", 104_000_000n, "failed", 1), false);
   assert.deepEqual(s.owed("o").map((d) => d.amount), [104_000_000n]);
   assert.deepEqual(s.owed("elsewhere"), []);
-  assert.equal(s.clearDebt("r1", "ret", 5), true);
-  assert.equal(s.clearDebt("r1", "ret", 5), false);
+  assert.equal(s.clearDebt("r1", 5), true);
+  assert.equal(s.clearDebt("r1", 5), false);
   assert.deepEqual(s.owed(), []);
 });
 

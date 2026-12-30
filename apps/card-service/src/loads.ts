@@ -1,0 +1,357 @@
+import { isOffCurveAddress, type Address, type TransactionPartialSigner } from "@solana/kit";
+import type { Seat } from "@nenos/client";
+import { buildClose, buildLoad, buildReturn, coSign, type Chain } from "./chain.ts";
+import { fromBase } from "./money.ts";
+import type { LoadRequest, Store } from "./store.ts";
+import { checkPayment, quote, VibedError, type CardType, type Quote, type Vibed } from "./vibed.ts";
+
+const EMPTY = "11111111111111111111111111111111";
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+/** Never sign for a payment that is about to expire. */
+const MIN_PAYMENT_LEFT = HOUR;
+/** The program keeps a load record this long. A little more allows for clock differences. */
+const RECORD_AGE = 48 * HOUR + 10 * MINUTE;
+
+/** A refusal the person can read. Anything else is an internal error. */
+export class Refused extends Error {}
+
+export interface LoadInput {
+  id: string;
+  org: Address;
+  seat: number;
+  human: Address;
+  onCard: bigint;
+  /** Set to order a new card. Leave out to load the card the person has. */
+  newCard?: { type: CardType; phone?: string };
+}
+
+export type Prepared =
+  | { status: "sign"; tx: Uint8Array; quote: Quote; total: bigint }
+  | { status: "approval"; seat: number; total: bigint };
+
+export interface Deps {
+  store: Store;
+  vibed: Vibed;
+  chain: Chain;
+  signer: TransactionPartialSigner;
+  mint: Address;
+  partnerFeeBps: number;
+  /** Test money: settle Vibed's sandbox payment after our own test transfer. */
+  sandbox: boolean;
+  now?: () => number;
+  /** Something a person has to look at. */
+  page: (what: string, id: string) => void;
+}
+
+const monthOf = (ms: number) => { const d = new Date(ms); return d.getUTCFullYear() * 12 + d.getUTCMonth() + 1; };
+
+/** The place in the path from which this wallet may sign for the amount, or -1. */
+function signerPlace(path: Seat[], human: Address, total: bigint): number {
+  return path.findIndex((s, i) =>
+    s.holder === human && (i === 0 || s.canManage) && path.slice(i).every((above) => total <= above.signMax));
+}
+
+export class Loads {
+  #d: Deps;
+  #now: () => number;
+  #sweeping = false;
+
+  constructor(deps: Deps) {
+    this.#d = deps;
+    this.#now = deps.now ?? Date.now;
+  }
+
+  /** Prepares a load, or prepares it again after its transaction died. Repeating a call is safe. */
+  async prepare(input: LoadInput): Promise<Prepared> {
+    const { store, vibed, chain, signer, mint, partnerFeeBps } = this.#d;
+    const old = store.request(input.id);
+    if (old && (old.org !== input.org || old.seat !== input.seat || old.onCard !== input.onCard || (old.kind === "card") !== !!input.newCard)) {
+      throw new Refused("This request was already used for something else.");
+    }
+    if (old && old.state !== "quoted") throw new Refused("This load is already on its way.");
+
+    const path = await chain.seatPath(input.org, input.seat);
+    const target = path[0]!;
+    if (target.holder === EMPTY) throw new Refused("Nobody is in this seat.");
+    if (old && old.holderSeq !== target.holderSeq) throw new Refused("The person in this seat has changed.");
+    if (path.some((s) => !s.active)) throw new Refused("This branch is closed.");
+    this.#refuseIfLeaving(input.org, target);
+
+    const card = this.#cardFor(input, target);
+    const type = input.newCard?.type ?? card!.type;
+    const q = this.#quote(await vibed.pricing(), type, input.onCard, !!input.newCard);
+
+    const place = signerPlace(path, input.human, q.total);
+    if (place < 0) {
+      const involved = path.some((s, i) => s.holder === input.human && (i === 0 || s.canManage));
+      if (!involved) throw new Refused("You are not allowed to load this card.");
+      const approver = path.findIndex((s, i) => i > 0 && s.holder !== EMPTY && s.canManage && path.slice(i).every((a) => q.total <= a.signMax));
+      if (approver < 0) throw new Refused(`Nobody above can approve $${fromBase(q.total)}.`);
+      return { status: "approval", seat: path[approver]!.seatId, total: q.total };
+    }
+    this.#refuseIfLeaving(input.org, path[place]!);
+
+    const payment = old
+      ? await vibed.payment(old.paymentId!)
+      : await this.#createPayment(input, target, type, card?.id);
+    try {
+      checkPayment(payment, q, card?.id ?? null, partnerFeeBps);
+    } catch (e) {
+      if (old) store.move(old.id, "quoted", "dropped");
+      throw e;
+    }
+    if (payment.expiresAt! - this.#now() < MIN_PAYMENT_LEFT) {
+      if (old) store.move(old.id, "quoted", "dropped");
+      throw new Refused("This request is too old. Start a new one.");
+    }
+    const total = payment.payAmount!;
+    const month = monthOf(this.#now());
+    for (const s of path) {
+      const left = s.limit - (s.month === month ? s.spent : 0n);
+      if (total > left) throw new Refused(`Seat ${s.seatId} has $${fromBase(left > 0n ? left : 0n)} left this month. This needs $${fromBase(total)}.`);
+    }
+    if (path.slice(place).some((s) => total > s.signMax)) throw new Refused("The price changed. Try again.");
+
+    const lifetime = await chain.lifetime();
+    const payAddress = payment.payAddress! as Address;
+    // Money sent to a program's own address would be stuck for good.
+    if (isOffCurveAddress(payAddress)) throw new Error("the payment address is not a wallet address");
+    const tx = await buildLoad({
+      service: signer.address, human: input.human, org: input.org, mint, payAddress, path: path.map((s) => s.seatId),
+      amount: total, holderSeq: target.holderSeq, signerIndex: place, lifetime,
+    });
+    const signing = { tx, lastValidHeight: lifetime.lastValidBlockHeight, signerSeat: path[place]!.seatId, holder: target.holder };
+    if (old) {
+      if (!store.move(old.id, "quoted", "quoted", signing)) throw new Refused("This load is already on its way.");
+    } else {
+      store.addRequest({
+        id: input.id, org: input.org, seat: input.seat, holderSeq: target.holderSeq, kind: input.newCard ? "card" : "topup",
+        cardType: type, onCard: input.onCard, total, paymentId: payment.id, payAddress, cardId: card?.id ?? null,
+        state: "quoted", signature: null, createdAt: this.#now(), recordClosed: false, ...signing,
+      });
+    }
+    return { status: "sign", tx, quote: q, total };
+  }
+
+  /** Takes the transaction back from the wallet, adds our signature and sends it. */
+  async submit(id: string, human: Address, returned: Uint8Array): Promise<LoadRequest> {
+    const { store, vibed, chain, signer } = this.#d;
+    const r = store.request(id);
+    if (!r) throw new Refused("Unknown request.");
+    if (r.state !== "quoted") return r;
+
+    let signed;
+    try {
+      signed = await coSign(r.tx!, returned, human, signer);
+    } catch (e) {
+      throw new Refused(`Not sent: ${(e as Error).message}.`);
+    }
+
+    // Everything that may have changed while the person was looking at their wallet.
+    const path = await chain.seatPath(r.org as Address, r.seat);
+    if (path[0]!.holderSeq !== r.holderSeq || path[0]!.holder !== r.holder) throw new Refused("The person in this seat has changed.");
+    const payment = await vibed.payment(r.paymentId!);
+    if (payment.status !== "waiting" || payment.expiresAt! - this.#now() < MIN_PAYMENT_LEFT) {
+      throw new Refused("This request is too old. Start a new one.");
+    }
+
+    // No waiting between these checks and the saved state, so nothing can slip in between.
+    this.#refuseIfLeaving(r.org, path[0]!);
+    const signerSeat = path.find((s) => s.seatId === r.signerSeat);
+    if (signerSeat) this.#refuseIfLeaving(r.org, signerSeat);
+    if (r.kind === "topup" && !store.cards({ id: r.cardId! }).some((c) => !c.left && !c.frozenBy)) {
+      throw new Refused("This card is frozen.");
+    }
+    if (r.kind === "card") this.#refuseSecondOrder(r);
+    if (!store.move(id, "quoted", "sent", signed)) return store.request(id)!;
+
+    // Saved before it is sent: if we stop here, the sweep finds it and sends it again.
+    await chain.send(signed.tx).catch(() => {});
+    return store.request(id)!;
+  }
+
+  /** Moves every unfinished request one step on. Safe to run at any time and after any crash. */
+  async sweep(): Promise<void> {
+    if (this.#sweeping) return;
+    this.#sweeping = true;
+    try {
+      for (const r of this.#d.store.requestsIn("quoted", "sent", "landed", "switching", "owed", "completed", "returned")) {
+        try {
+          await this.#step(r);
+        } catch (e) {
+          // One stuck request must not hold up the others.
+          if (e instanceof VibedError && e.code === "ACCOUNT_PAUSED") this.#d.page("Vibed has paused our account", r.id);
+          else this.#d.page(`sweep failed in state ${r.state}: ${(e as Error).message}`, r.id);
+        }
+      }
+      await this.freezeLeavers();
+    } finally {
+      this.#sweeping = false;
+    }
+  }
+
+  /** Tries again until it works. Until then the card is shown as still usable. */
+  async freezeLeavers(): Promise<void> {
+    for (const id of this.#d.store.leaversToFreeze()) {
+      try {
+        await this.#d.vibed.setFrozen(id, true);
+        this.#d.store.setFrozenBy(id, "removal");
+      } catch (e) {
+        this.#d.page(`a leaver's card is still usable: ${(e as Error).message}`, id);
+      }
+    }
+  }
+
+  async #step(r: LoadRequest): Promise<void> {
+    const { store, vibed, chain, signer, mint, sandbox, page } = this.#d;
+    const payAddress = r.payAddress as Address;
+    const age = this.#now() - r.createdAt;
+    switch (r.state) {
+      case "quoted":
+        // Normally unpaid. After a restore from backup, the chain may know better than we do.
+        if (await chain.record(payAddress)) store.move(r.id, "quoted", "landed");
+        else if (age > 24 * HOUR) store.move(r.id, "quoted", "dropped");
+        return;
+
+      case "sent": {
+        const outcome = await chain.outcome(payAddress, r.lastValidHeight!);
+        if (outcome === "landed") store.move(r.id, "sent", "landed");
+        else if (outcome === "dead") store.move(r.id, "sent", "quoted", { signature: null });
+        else await chain.send(r.tx!);
+        return;
+      }
+
+      case "landed": {
+        let p = await vibed.payment(r.paymentId!);
+        if (sandbox && p.status === "waiting") {
+          await vibed.sandboxPay(p.id);
+          p = await vibed.payment(p.id);
+        }
+        if (p.status === "failed" || p.status === "underpaid") {
+          store.owe(r.id, "landed", r.total, p.status, this.#now());
+        } else if (p.status === "completed") {
+          await this.#arrived(r, r.cardId ?? p.cardId!);
+        } else if (p.status === "expired") {
+          page("Vibed says expired, but we paid", r.id);
+        } else if (age > 90 * MINUTE) {
+          page("load is delayed", r.id);
+        }
+        return;
+      }
+
+      case "switching": {
+        // Vibed can still cancel the card and give the money back, even after "completed".
+        const [p, card] = [await vibed.payment(r.paymentId!), await vibed.card(r.cardId!)];
+        if (p.status === "failed" || card.status === "failed") {
+          store.closeCard(r.cardId!);
+          store.owe(r.id, "switching", r.total, "card did not switch on", this.#now());
+        } else if (!card.activationPending) {
+          store.move(r.id, "switching", "completed");
+        } else if (age > 90 * MINUTE) {
+          page("card is not switching on", r.id);
+        }
+        return;
+      }
+
+      case "owed": {
+        const record = await chain.record(payAddress);
+        if (!record) return page("money is owed but its load record is gone", r.id);
+        if (record.amountLeft === 0n) {
+          store.clearDebt(r.id, this.#now());
+          return;
+        }
+        if ((await chain.usdc(signer.address)) < record.amountLeft) return page("float is too low to return a load", r.id);
+        // Sending twice is harmless: the program refuses more than what is left on the record.
+        const back = await buildReturn(record, record.amountLeft, mint, signer, await chain.lifetime());
+        await chain.send(back.tx);
+        return;
+      }
+
+      case "completed":
+      case "returned":
+        if (age <= RECORD_AGE) return;
+        if (await chain.record(payAddress)) await chain.send((await buildClose(payAddress, signer, await chain.lifetime())).tx);
+        else store.move(r.id, r.state, r.state, { recordClosed: true });
+        return;
+    }
+  }
+
+  /** The money reached a card. */
+  async #arrived(r: LoadRequest, cardId: string) {
+    const { store, chain } = this.#d;
+    if (r.kind === "card") {
+      store.addCard({
+        id: cardId, org: r.org, seat: r.seat, holderSeq: r.holderSeq, holder: r.holder, type: r.cardType, frozenBy: null, left: false,
+      });
+    }
+    const [seat] = await chain.seatPath(r.org as Address, r.seat);
+    const gone = seat!.holderSeq !== r.holderSeq || seat!.holder !== r.holder || store.removing(r.org, r.seat, r.holderSeq);
+    if (gone) store.markLeaver(cardId); // the end of the sweep freezes it
+    const next = r.kind === "card" && r.cardType === "standard" ? "switching" : "completed";
+    store.move(r.id, "landed", next, { cardId });
+  }
+
+  #refuseIfLeaving(org: string, seat: Seat) {
+    if (this.#d.store.removing(org, seat.seatId, seat.holderSeq)) throw new Refused("This person is being removed.");
+  }
+
+  #cardFor(input: LoadInput, target: Seat) {
+    const { store } = this.#d;
+    const card = store.cards({ org: input.org, seat: input.seat, holder: target.holder }).find((c) => c.holderSeq === target.holderSeq && !c.left);
+    if (input.newCard) {
+      if (card) throw new Refused("This person already has a card.");
+      this.#refuseSecondOrder({ id: input.id, org: input.org, seat: input.seat, holderSeq: target.holderSeq });
+      const now = this.#now();
+      const type = input.newCard.type;
+      // Vibed pauses a card type for all our customers after 3 refusals in 10 minutes or 5 in 6 hours.
+      if (store.refusedOrders(type, now - 10 * MINUTE) >= 2 || store.refusedOrders(type, now - 6 * HOUR) >= 4) {
+        throw new Refused("New cards of this type are paused for a while. Try again later.");
+      }
+      return undefined;
+    }
+    if (!card) throw new Refused("This person has no card yet.");
+    if (card.frozenBy) throw new Refused("This card is frozen.");
+    if (store.requestsOf(input.org, input.seat, target.holderSeq).some((r) => r.state === "switching")) {
+      throw new Refused("This card is still switching on.");
+    }
+    return card;
+  }
+
+  #refuseSecondOrder(r: Pick<LoadRequest, "id" | "org" | "seat" | "holderSeq">) {
+    const open = this.#d.store.requestsOf(r.org, r.seat, r.holderSeq)
+      .some((o) => o.id !== r.id && o.kind === "card" && ["sent", "landed", "switching"].includes(o.state));
+    if (open) throw new Refused("A card is already on its way.");
+  }
+
+  #quote(...args: [Parameters<typeof quote>[0], CardType, bigint, boolean]): Quote {
+    try {
+      return quote(...args, this.#d.partnerFeeBps);
+    } catch (e) {
+      throw new Refused((e as Error).message);
+    }
+  }
+
+  async #createPayment(input: LoadInput, target: Seat, type: CardType, cardId: string | undefined) {
+    const { store, vibed } = this.#d;
+    // The request id says nothing about the person, and lets us match Vibed's ledger to a request.
+    const clientRef = input.id;
+    try {
+      const made = cardId
+        ? await vibed.createTopup(input.id, cardId, input.onCard, clientRef)
+        : await vibed.createCard(input.id, type, input.onCard, clientRef, input.newCard!.phone);
+      // A repeated call answers with the payment as it first was, so look again.
+      return await vibed.payment(made.id);
+    } catch (e) {
+      if (!(e instanceof VibedError)) throw e;
+      if (e.code === "CARD_RETIRED") {
+        store.closeCard(cardId!);
+        throw new Refused("Our card supplier has retired this card. Order a new one.");
+      }
+      if (e.code === "PHONE_REQUIRED" || e.code === "BAD_PHONE") throw new Refused("A working mobile number is needed for this card.");
+      if (e.code === "RATE_LIMITED") throw new Refused("New cards are paused for a while. Try again later.");
+      if (e.code === "ACCOUNT_PAUSED") throw new Refused("Loads are paused by our card supplier.");
+      throw e;
+    }
+  }
+}
