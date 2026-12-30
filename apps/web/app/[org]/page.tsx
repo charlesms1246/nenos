@@ -1,0 +1,113 @@
+import type { Metadata } from "next";
+import { Fragment } from "react";
+import Link from "next/link";
+import { Bar } from "../../components/bars.tsx";
+import { Person } from "../../components/person.tsx";
+import { Shell } from "../../components/shell.tsx";
+import type { Company, Seat } from "../../lib/company.ts";
+import { dollars, min, toUnits } from "../../lib/money.ts";
+import { getCard, getOwed } from "../../lib/service.ts";
+import { getViewer } from "../../lib/viewer.ts";
+
+export const metadata: Metadata = { title: "Company" };
+
+const childrenOf = (company: Company, id: number) => company.seats.filter((s) => s.parent === id);
+const inOrder = (company: Company, id = 0): Seat[] => [company.seats[id], ...childrenOf(company, id).flatMap((s) => inOrder(company, s.id))];
+
+/** Card balances + the lower of vault and remaining limit + anything owed back. */
+async function getRisk(company: Company) {
+  const [views, owed] = await Promise.all([Promise.all(company.seats.map((s) => getCard(company.org, s.id))), getOwed(company.org)]);
+  const cards = views.reduce((sum, v) => {
+    if (v.card && v.card.balance === null) throw new Error("a card balance is missing");
+    return sum + (v.card ? toUnits(v.card.balance!) ?? 0n : 0n);
+  }, 0n);
+  const debt = owed.reduce((sum, o) => sum + (toUnits(o.amount) ?? 0n), 0n);
+  const top = company.seats[0];
+  const canLeave = min(company.balance, top.limit > top.spent ? top.limit - top.spent : 0n);
+  return { cards, debt, canLeave, total: cards + debt + canLeave };
+}
+
+export default async function CompanyPage({ params }: { params: Promise<{ org: string }> }) {
+  const { company, wallet, isOwner, shell } = await getViewer((await params).org);
+  const top = company.seats[0];
+  const seesAll = isOwner || top.holder === wallet;
+  const risk = seesAll ? await getRisk(company).catch(() => null) : null;
+  const scale = company.seats.reduce((most, s) => (s.limit > most ? s.limit : most), 1n);
+  const short = company.balance < top.left;
+
+  return (
+    <Shell {...shell} here="company">
+      <div className="title">
+        <h1>{company.name}</h1>
+        <p><strong className="num">{dollars(top.left)}</strong> left of {dollars(top.limit)} this month. Limits reset on {company.resets}, UTC.</p>
+      </div>
+
+      <div className="split">
+        <section className="panel tree" aria-labelledby="seats">
+          <header><h2 id="seats">Seats</h2><p className="legend"><i className="spent" />spent <i className="room" />limit. All bars use one scale</p></header>
+          <ul>
+            {inOrder(company).map((s) => {
+              const below = childrenOf(company, s.id);
+              const promised = below.reduce((sum, b) => sum + b.limit, 0n);
+              const own = s.limit > s.spent ? s.limit - s.spent : 0n;
+              // Lines run down past this row for every branch that still has seats to come.
+              const branches = s.path.slice(0, -1).reverse();
+              const lines = branches.map((id, at) => ({ at, id, more: company.seats.some((o) => o.parent === company.seats[id].parent && o.id > id) }));
+              const cap = s.left < own ? s.path.map((id) => company.seats[id]).find((p) => p.limit - p.spent <= s.left) : undefined;
+              return (
+                <li key={s.id} style={{ "--depth": s.path.length - 1 } as React.CSSProperties} className={s.open ? undefined : "shut"}>
+                  {lines.map(({ at, id, more }) => (
+                    <Fragment key={at}>
+                      {more && <i style={{ "--at": at } as React.CSSProperties} />}
+                      {id === s.id && <i className="turn" style={{ "--at": at } as React.CSSProperties} />}
+                    </Fragment>
+                  ))}
+                  <Link href={`/${company.org}/seats/${s.id}`}>
+                    <span className="who"><b>{s.title}</b><Person name={s.person} seat={s.id} /></span>
+                    <span className="budget">
+                      <Bar limit={s.limit} spent={s.spent} scale={scale} closed={!s.open} />
+                      <small>{dollars(s.spent)} of {dollars(s.limit)}{promised > s.limit && `, promised ${dollars(promised)} below`}</small>
+                    </span>
+                    <span className="left num">{s.open ? <><b>{dollars(s.left)}</b><small>{cap ? `left, set by ${cap.title}` : "left"}</small></> : <><b>Closed</b><small>no loads</small></>}</span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        <aside>
+          <section className="panel">
+            <h2>In the vault</h2>
+            <p className="figure num">{dollars(company.balance)}</p>
+            <p className="muted">{short ? `This is less than the ${dollars(top.left)} left this month. Loads stop when the vault is empty.` : "This covers everything left this month."}</p>
+            <details><summary>Add USDC</summary><p>Send USDC on Solana to the vault:</p><p className="key">{company.vault}</p></details>
+          </section>
+          {seesAll && (
+            <section className="panel">
+              <h2>At risk now</h2>
+              {risk ? (
+                <>
+                  <p className="figure num">{dollars(risk.total)}</p>
+                  <dl className="price">
+                    <dt>On virtual cards</dt><dd>{dollars(risk.cards)}</dd>
+                    <dt>Can still leave the vault this month</dt><dd>{dollars(risk.canLeave)}</dd>
+                    <dt>Owed back to you</dt><dd>{dollars(risk.debt)}</dd>
+                  </dl>
+                </>
+              ) : <p className="bad">The card balances could not be read, so this figure is not known right now.</p>}
+              <p className="muted">If your owner key or our program's upgrade key is stolen: everything in the vault.</p>
+            </section>
+          )}
+          {isOwner && (
+            <section className="panel">
+              <h2>Owner</h2>
+              <p>This page is read-only for you. To withdraw, change seat 0 or change the owner, use the owner tool on your own computer.</p>
+              <pre className="key">nenos-owner withdraw --amount all --org {company.org}</pre>
+            </section>
+          )}
+        </aside>
+      </div>
+    </Shell>
+  );
+}

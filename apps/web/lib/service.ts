@@ -1,0 +1,65 @@
+import "server-only";
+import { cookies } from "next/headers";
+
+const URL_BASE = process.env.CARD_SERVICE_URL ?? "http://127.0.0.1:4020";
+export const COOKIE = "nenos";
+
+/** A refusal with a sentence that can be shown to the person. */
+export class ServiceError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export async function callService<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const token = (await cookies()).get(COOKIE)?.value;
+  let response: Response;
+  try {
+    response = await fetch(URL_BASE + path, {
+      method,
+      cache: "no-store",
+      headers: { ...(body !== undefined && { "content-type": "application/json" }), ...(token && { authorization: `Bearer ${token}` }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch {
+    throw new ServiceError(503, "The card service did not answer. Try again in a moment.");
+  }
+  const answer = await response.json().catch(() => ({}));
+  if (!response.ok) throw new ServiceError(response.status, answer.error ?? "The card service could not do this.");
+  return answer as T;
+}
+
+export interface Session { wallet: string }
+export async function getSession(): Promise<Session | null> {
+  if (!(await cookies()).has(COOKIE)) return null;
+  try {
+    return await callService<Session>("GET", "/session");
+  } catch (error) {
+    if (error instanceof ServiceError && error.status === 401) return null;
+    throw error;
+  }
+}
+
+export interface Card {
+  id: string; type: "standard" | "online"; last4: string | null;
+  /** Null while the supplier has not said. */
+  balance: string | null;
+  frozen: boolean; frozenBy: "holder" | "above" | null; left: boolean; switchingOn: boolean;
+}
+export interface Purchase { id: string; date: string; description: string; amountUsd: string; status: string; declineReason: string | null }
+export type CardView = { card: null } | { card: Card; purchases: { stale: boolean; rows: Purchase[] } };
+export const getCard = (org: string, seat: number) => callService<CardView>("GET", `/orgs/${org}/seats/${seat}/card`);
+
+export interface Owed { requestId: string; seat: number; amount: string; reason: string }
+export const getOwed = async (org: string) => (await callService<{ owed: Owed[] }>("GET", `/orgs/${org}/owed`)).owed;
+
+export type LoadState = "quoted" | "sent" | "landed" | "switching" | "completed" | "owed" | "returned" | "dropped";
+export interface Load { id: string; org: string; seat: number; kind: string; onCard: string; total: string; state: LoadState; signature: string | null }
+export const getLoad = (id: string) => callService<Load>("GET", `/loads/${id}`);
+
+export type LoadAnswer =
+  | { status: "sign"; tx: string; total: string; price: { onCard: string; cardPrice: string; vibedFee: string; ourFee: string } }
+  | { status: "approval"; seat: number; total: string };

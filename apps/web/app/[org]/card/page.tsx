@@ -1,0 +1,86 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { CardSecrets, FreezeButton } from "../../../components/card-tools.tsx";
+import { LoadCard, Watch } from "../../../components/load.tsx";
+import { Purchases } from "../../../components/purchases.tsx";
+import { Mark, Shell } from "../../../components/shell.tsx";
+import { limitsOf } from "../../../lib/company.ts";
+import { getRequests } from "../../../lib/db.ts";
+import { dollars, toUnits } from "../../../lib/money.ts";
+import { getCard, getLoad, type LoadState } from "../../../lib/service.ts";
+import { getViewer } from "../../../lib/viewer.ts";
+
+export const metadata: Metadata = { title: "My card" };
+
+const STATES: Record<LoadState, string> = {
+  quoted: "not signed", sent: "sending", landed: "on its way", switching: "card is switching on", completed: "on the card",
+  owed: "failed, we owe the company this amount", returned: "failed, returned to the vault", dropped: "not made",
+};
+const MOVING: LoadState[] = ["sent", "landed", "switching", "owed"];
+
+export default async function MyCard({ params, searchParams }: { params: Promise<{ org: string }>; searchParams: Promise<{ seat?: string }> }) {
+  const { org } = await params;
+  const { company, wallet, mine, shell } = await getViewer(org);
+  const wanted = (await searchParams).seat;
+  const seat = wanted === undefined ? mine[0] : mine.find((s) => String(s.id) === wanted);
+  if (!seat) notFound();
+
+  const view = await getCard(org, seat.id).catch(() => null);
+  const card = view?.card ?? null;
+  const rows = await Promise.all(getRequests(org, seat.id, seat.holderSeq).map(async (r) => ({ ...r, load: await getLoad(r.id).catch(() => null) })));
+  const shown = rows.filter((r) => r.load?.state !== "quoted" && r.load?.state !== "dropped" && (r.load || r.approver !== null));
+  const limits = limitsOf(company, seat);
+
+  return (
+    <Shell {...shell} here="card">
+      <div className="title">
+        <h1>My virtual card</h1>
+        <p>{seat.title}, <span className="badge">{seat.badge}</span></p>
+        {mine.length > 1 && <p>{mine.filter((s) => s.id !== seat.id).map((s) => <Link key={s.id} href={`/${org}/card?seat=${s.id}`}>Switch to {s.title}</Link>)}</p>}
+      </div>
+      {!view && <p className="notice">The card service did not answer, so your card cannot be shown. Reload in a moment.</p>}
+      {rows.some((r) => r.load && MOVING.includes(r.load.state)) && <Watch />}
+
+      <div className="split card-page">
+        <div className="stack">
+          {card?.switchingOn && <p className="notice">Your card is switching on. This can take a few minutes. You can load it again after that.</p>}
+          {view && seat.open && !card?.switchingOn && !card?.frozen && (
+            <section className="panel">
+              <h2>{card ? "Load the card" : "Order your virtual card"}</h2>
+              <LoadCard org={org} seat={seat.id} wallet={wallet} limits={limits} order={!card} />
+            </section>
+          )}
+          {card?.frozen && <p className="notice">{card.frozenBy === "above" ? "Someone above you froze this card. Ask them to unfreeze it." : "This card is frozen. New payments are blocked and it cannot be loaded."}</p>}
+          {!seat.open && <p className="notice">A seat above you, or yours, is closed. You cannot load until it is reopened.</p>}
+          {view?.card && <section className="panel"><h2>Card activity</h2><Purchases view={view} /></section>}
+        </div>
+        {(card || shown.length > 0) && <aside>
+          {card && (
+            <section className="panel">
+              <div className={`plastic${card.frozen ? " frozen" : ""}`}>
+                <span><Mark />{company.name}</span>
+                <span className="num">•••• {card.last4 ?? "••••"}</span>
+                <span>{seat.person}<small>Virtual card, {card.type === "standard" ? "standard" : "online only"}</small></span>
+              </div>
+              <p className="muted">On the card</p>
+              <p className="figure num">{card.balance === null ? "Not known" : dollars(toUnits(card.balance) ?? 0n)}</p>
+              {!card.switchingOn && <CardSecrets org={org} seat={seat.id} wallet={wallet} standard={card.type === "standard"} />}
+              {card.frozenBy !== "above" && !card.left && <div className="row"><FreezeButton org={org} seat={seat.id} frozen={card.frozen} /></div>}
+            </section>
+          )}
+          {shown.length > 0 && (
+            <section className="panel">
+              <h2>Your loads</h2>
+              <ul className="below">
+                {shown.map((r) => (
+                  <li key={r.id}><span>{r.load ? STATES[r.load.state] : `waiting for ${company.seats[r.approver!]?.person ?? "a manager"}`}</span><span className="num">{dollars(toUnits(r.on_card) ?? 0n)}</span></li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </aside>}
+      </div>
+    </Shell>
+  );
+}

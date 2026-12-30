@@ -1,0 +1,35 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { Shell } from "../components/shell.tsx";
+import { SignIn } from "../components/signin.tsx";
+import { SignOut } from "../components/sign-out.tsx";
+import { findOrgs, getCompany, short } from "../lib/company.ts";
+import { getSession } from "../lib/service.ts";
+
+export default async function Home() {
+  const session = await getSession();
+  if (!session) {
+    return (
+      <Shell>
+        <div className="door">
+          <h1>Sign in to your company</h1>
+          <p>Each seat has a monthly budget and a virtual card. Sign in with the wallet that holds your seat.</p>
+          <SignIn />
+        </div>
+      </Shell>
+    );
+  }
+  const orgs = await findOrgs(session.wallet);
+  if (orgs.length === 1) redirect(`/${orgs[0]}`);
+  const companies = (await Promise.all(orgs.map(getCompany))).filter((c) => c !== null);
+  return (
+    <Shell>
+      <div className="door">
+        <h1>{companies.length ? "Your companies" : "You do not have a seat yet"}</h1>
+        {companies.length === 0 && <p>Send your wallet address to your manager so they can place you in a seat: <span className="key">{session.wallet}</span></p>}
+        <ul className="plain">{companies.map((c) => <li key={c.org}><Link href={`/${c.org}`}>{c.name}</Link> <span className="muted">{short(c.org)}</span></li>)}</ul>
+        <SignOut />
+      </div>
+    </Shell>
+  );
+}
