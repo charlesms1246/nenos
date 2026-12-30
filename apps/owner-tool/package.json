@@ -1,0 +1,20 @@
+{
+  "name": "@nenos/owner-tool",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "bin": { "nenos-owner": "src/main.ts" },
+  "scripts": {
+    "check": "tsc",
+    "test": "node --test 'test/*.test.ts'"
+  },
+  "dependencies": {
+    "@nenos/client": "workspace:*",
+    "@solana/kit": "^8.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}
