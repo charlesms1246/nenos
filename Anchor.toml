@@ -1,0 +1,13 @@
+[toolchain]
+anchor_version = "1.2.2"
+package_manager = "pnpm"
+
+[features]
+resolution = true
+
+[programs.localnet]
+nenos = "2n89LukJqA5Q21o9RY8M7ebbFXLWgS2huLCUTbh74sDp"
+
+[provider]
+cluster = "localnet"
+wallet = "keys/local-wallet.json"
