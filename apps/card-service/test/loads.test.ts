@@ -324,3 +324,29 @@ test("the load record is closed only after 48 hours, and then left alone", async
   await c.loads.sweep();
   assert.equal(c.store.request("r1")!.recordClosed, true);
 });
+
+test("a request we gave up on is taken up again if the chain shows it was paid", async () => {
+  await c.card();
+  await c.fake.control("/next", { outcome: "failed" });
+  await tap(c, "r1", "100");
+  await c.loads.sweep();
+  c.store.move("r1", "landed", "dropped"); // as an old backup might have it
+  await settle();
+  assert.equal(state("r1"), "returned");
+  assert.equal(await vault(), "3000");
+});
+
+test("one unreadable seat, or a node showing an earlier holder, retires nobody by mistake", async () => {
+  const early = await c.chain.seatPath(c.org, 2);
+  const bad = (await c.fake.control("/cards", { balance_usd: 0 })).id;
+  c.store.addCard({ id: bad, org: c.org, seat: 77, holderSeq: 1, holder: c.owner.address, type: "standard", frozenBy: null, left: false });
+  await c.place(2, c.stranger.address);
+  const card = await c.card();
+  const behind = c.restart({ chain: { ...c.chain, seatPath: async (o: never, s: number) => (s === 2 ? early : c.chain.seatPath(o, s)) } });
+  await behind.sweep();
+  assert.equal(c.store.cards({ id: card })[0]!.left, false);
+  await c.place(2, EMPTY);
+  await c.loads.sweep();
+  assert.equal(c.store.cards({ id: card })[0]!.left, true);
+  assert.equal(c.store.cards({ id: bad })[0]!.left, false);
+});

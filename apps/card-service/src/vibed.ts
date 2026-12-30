@@ -6,6 +6,8 @@ export type PaymentStatus =
 
 export interface Payment {
   id: string;
+  /** "card" orders a new card. */
+  kind: "card" | "topup";
   status: PaymentStatus;
   cardId: string | null;
   /** Null when the response leaves the field out. */
@@ -60,6 +62,7 @@ function payment(j: any): Payment {
   if (j.pay_network !== undefined && j.pay_network !== "solana") throw new Error("payment is not on Solana");
   return {
     id: j.id,
+    kind: j.purpose === "card" ? "card" : "topup",
     status: j.status,
     cardId: text(j.card_id),
     amount: money(j.amount_usd),
@@ -144,6 +147,11 @@ export class Vibed {
 
   async payment(id: string): Promise<Payment> {
     return payment(await this.#call("GET", `/payments/${encodeURIComponent(id)}`));
+  }
+
+  /** Ids of the newest payments. The list may leave out their addresses. */
+  async recentPayments(): Promise<string[]> {
+    return (await this.#call("GET", "/payments?limit=200")).data.map((p: any) => String(p.id));
   }
 
   /** Test keys only: tells the sandbox that the money for a payment has arrived. */

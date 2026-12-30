@@ -2,6 +2,10 @@
   "name": "@nenos/card-service",
   "private": true,
   "type": "module",
+  "exports": {
+    "./chain": "./src/chain.ts",
+    "./vibed": "./src/vibed.ts"
+  },
   "engines": {
     "node": ">=22.18"
   },

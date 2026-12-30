@@ -37,7 +37,7 @@ test("quotes match the worked costs", () => {
 test("a payment that differs from the quote is refused", () => {
   const q = quote(pricing, "standard", toBase("100"), false, 100);
   const good: Payment = {
-    id: "p", status: "waiting", cardId: "c", amount: toBase("100"), payAmount: toBase("104"),
+    id: "p", kind: "topup", status: "waiting", cardId: "c", amount: toBase("100"), payAmount: toBase("104"),
     payAddress: "addr", received: null, expiresAt: 1,
   };
   checkPayment(good, q, "c", 100);

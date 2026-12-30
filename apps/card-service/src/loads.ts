@@ -216,10 +216,12 @@ export class Loads {
     this.#d.store.move(r.id, "quoted", paid ? "landed" : "dropped");
   }
 
-  /** Loads on chain that we have no request for. Only a restore from an old backup can cause this. */
+  /** Loads on chain that we have no request for, or gave up on. Only a restore from an old backup can cause this. */
   async #findUnknownLoads() {
     for (const record of await this.#d.chain.records()) {
-      if (!this.#d.store.requestByAddress(record.payAddress)) {
+      const r = this.#d.store.requestByAddress(record.payAddress);
+      if (r?.state === "dropped") this.#d.store.move(r.id, "dropped", "landed");
+      if (!r) {
         this.#d.page(`a load of $${fromBase(record.amountLeft)} from seat ${record.seatId} is on chain but not in our records`, record.payAddress);
       }
     }
@@ -232,8 +234,14 @@ export class Loads {
   async #findLeavers() {
     for (const card of this.#d.store.cards({})) {
       if (card.left) continue;
-      const [seat] = await this.#d.chain.seatPath(card.org as Address, card.seat);
-      if (seat!.holder !== card.holder || seat!.holderSeq !== card.holderSeq) this.#d.store.markLeaver(card.id);
+      try {
+        const [seat] = await this.#d.chain.seatPath(card.org as Address, card.seat);
+        // This cannot be undone, and a node that is behind may show an earlier holder. The number only grows.
+        const left = seat!.holderSeq > card.holderSeq || (seat!.holderSeq === card.holderSeq && seat!.holder === EMPTY);
+        if (left) this.#d.store.markLeaver(card.id);
+      } catch (e) {
+        this.#d.page(`cannot check who holds this card: ${(e as Error).message}`, card.id);
+      }
     }
   }
 
