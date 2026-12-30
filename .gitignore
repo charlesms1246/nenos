@@ -1,0 +1,17 @@
+*.md
+!/README.md
+node_modules/
+target/
+dist/
+.next/
+.anchor/
+test-ledger/
+.env*
+!.env.example
+*.pem
+keys/
+*-keypair.json
+*.db
+*.db-*
+*.log
+.DS_Store
