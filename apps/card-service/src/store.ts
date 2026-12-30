@@ -1,0 +1,198 @@
+import { DatabaseSync } from "node:sqlite";
+
+export type RequestState =
+  | "quoted"      // Vibed payment exists, nothing signed by us
+  | "sent"        // we co-signed and saved the transaction; it may or may not have landed
+  | "landed"      // finalized on Solana
+  | "completed"   // Vibed loaded the card
+  | "owed"        // money sits with us and must go back to the vault
+  | "returned"
+  | "dropped";    // never paid, and we will never sign for it
+
+export interface LoadRequest {
+  id: string;
+  org: string;
+  seat: number;
+  holder: string;
+  holderSeq: number;
+  signerSeat: number;
+  kind: "topup" | "card";
+  cardType: "standard" | "online";
+  onCard: bigint;
+  total: bigint;
+  paymentId: string | null;
+  payAddress: string | null;
+  cardId: string | null;
+  state: RequestState;
+  tx: Uint8Array | null;
+  blockhash: string | null;
+  signature: string | null;
+  createdAt: number;
+}
+
+const COLUMNS: Record<keyof LoadRequest, string> = {
+  id: "id", org: "org", seat: "seat", holder: "holder", holderSeq: "holder_seq", signerSeat: "signer_seat",
+  kind: "kind", cardType: "card_type", onCard: "on_card", total: "total", paymentId: "payment_id",
+  payAddress: "pay_address", cardId: "card_id", state: "state", tx: "tx", blockhash: "blockhash",
+  signature: "signature", createdAt: "created_at",
+};
+
+export interface CardRow {
+  id: string;
+  org: string;
+  seat: number;
+  holderSeq: number;
+  holder: string;
+  type: "standard" | "online";
+  frozenBy: string | null;
+  /** The holder has left: this card is never unfrozen again. */
+  left: boolean;
+}
+
+export class Store {
+  #db: DatabaseSync;
+
+  constructor(path: string) {
+    this.#db = new DatabaseSync(path);
+    this.#db.exec(`
+      pragma journal_mode = wal;
+      pragma synchronous = full;
+      create table if not exists request (
+        id text primary key, org text not null, seat integer not null, holder text not null,
+        holder_seq integer not null, signer_seat integer not null, kind text not null, card_type text not null,
+        on_card integer not null, total integer not null, payment_id text unique, pay_address text unique,
+        card_id text, state text not null, tx blob, blockhash text, signature text, created_at integer not null
+      ) strict;
+      create index if not exists request_state on request (state);
+      create table if not exists card (
+        id text primary key, org text not null, seat integer not null, holder_seq integer not null,
+        holder text not null, type text not null, frozen_by text, left integer not null default 0
+      ) strict;
+      create table if not exists removal (
+        org text not null, seat integer not null, holder_seq integer not null, primary key (org, seat, holder_seq)
+      ) strict;
+      create table if not exists liability (
+        request_id text primary key references request (id), amount integer not null, reason text not null,
+        return_signature text, cleared_at integer
+      ) strict;
+      create table if not exists seen_event (id text primary key, at integer not null) strict;
+    `);
+  }
+
+  close() { this.#db.close(); }
+
+  addRequest(r: LoadRequest) {
+    const keys = Object.keys(COLUMNS) as (keyof LoadRequest)[];
+    this.#db.prepare(
+      `insert into request (${keys.map((k) => COLUMNS[k])}) values (${keys.map(() => "?")})`,
+    ).run(...keys.map((k) => r[k]));
+  }
+
+  request(id: string): LoadRequest | null {
+    return this.#requests("id = ?", id)[0] ?? null;
+  }
+
+  requestByAddress(payAddress: string): LoadRequest | null {
+    return this.#requests("pay_address = ?", payAddress)[0] ?? null;
+  }
+
+  requestsIn(...states: RequestState[]): LoadRequest[] {
+    return this.#requests(`state in (${states.map(() => "?")})`, ...states);
+  }
+
+  #requests(where: string, ...args: (string | number)[]): LoadRequest[] {
+    const q = this.#db.prepare(`select * from request where ${where} order by created_at`);
+    q.setReadBigInts(true);
+    return (q.all(...args) as any[]).map((r) => ({
+      id: r.id, org: r.org, seat: Number(r.seat), holder: r.holder, holderSeq: Number(r.holder_seq),
+      signerSeat: Number(r.signer_seat), kind: r.kind, cardType: r.card_type, onCard: r.on_card, total: r.total,
+      paymentId: r.payment_id, payAddress: r.pay_address, cardId: r.card_id, state: r.state, tx: r.tx,
+      blockhash: r.blockhash, signature: r.signature, createdAt: Number(r.created_at),
+    }));
+  }
+
+  /** Moves a request on only if it is still in the state the caller saw. False means someone else moved it. */
+  move(id: string, from: RequestState, to: RequestState, set: Partial<LoadRequest> = {}): boolean {
+    const keys = Object.keys(set) as (keyof LoadRequest)[];
+    const res = this.#db.prepare(
+      `update request set state = ?${keys.map((k) => `, ${COLUMNS[k]} = ?`).join("")} where id = ? and state = ?`,
+    ).run(to, ...keys.map((k) => set[k]!), id, from);
+    return res.changes === 1;
+  }
+
+  /** Records what we owe and moves the request in one step, so neither can exist without the other. */
+  owe(id: string, from: RequestState, amount: bigint, reason: string): boolean {
+    return this.#atomically(() => {
+      if (!this.move(id, from, "owed")) return false;
+      this.#db.prepare("insert into liability (request_id, amount, reason) values (?, ?, ?)").run(id, amount, reason);
+      return true;
+    });
+  }
+
+  clearDebt(id: string, signature: string, now: number): boolean {
+    return this.#atomically(() => {
+      if (!this.move(id, "owed", "returned")) return false;
+      this.#db.prepare("update liability set return_signature = ?, cleared_at = ? where request_id = ?").run(signature, now, id);
+      return true;
+    });
+  }
+
+  owed(org?: string): { requestId: string; org: string; amount: bigint; reason: string }[] {
+    const q = this.#db.prepare(
+      `select l.request_id, r.org, l.amount, l.reason from liability l join request r on r.id = l.request_id
+       where l.cleared_at is null and (?1 is null or r.org = ?1)`,
+    );
+    q.setReadBigInts(true);
+    return (q.all(org ?? null) as any[]).map((r) => ({ requestId: r.request_id, org: r.org, amount: r.amount, reason: r.reason }));
+  }
+
+  addCard(c: CardRow) {
+    this.#db.prepare(
+      "insert or ignore into card (id, org, seat, holder_seq, holder, type, frozen_by, left) values (?, ?, ?, ?, ?, ?, ?, ?)",
+    ).run(c.id, c.org, c.seat, c.holderSeq, c.holder, c.type, c.frozenBy, c.left ? 1 : 0);
+  }
+
+  cards(where: { org?: string; seat?: number; holder?: string; id?: string }): CardRow[] {
+    const keys = (Object.keys(where) as (keyof typeof where)[]).filter((k) => where[k] !== undefined);
+    const rows = this.#db.prepare(
+      `select * from card${keys.length ? ` where ${keys.map((k) => `${k} = ?`).join(" and ")}` : ""}`,
+    ).all(...keys.map((k) => where[k]!)) as any[];
+    return rows.map((r) => ({
+      id: r.id, org: r.org, seat: r.seat, holderSeq: r.holder_seq, holder: r.holder,
+      type: r.type, frozenBy: r.frozen_by, left: r.left === 1,
+    }));
+  }
+
+  setFrozenBy(cardId: string, by: string | null) {
+    this.#db.prepare("update card set frozen_by = ? where id = ?").run(by, cardId);
+  }
+
+  /** After this, no load is co-signed for the person in that seat and none of their cards can be unfrozen. */
+  startRemoval(org: string, seat: number, holderSeq: number, holder: string) {
+    this.#atomically(() => {
+      this.#db.prepare("insert or ignore into removal values (?, ?, ?)").run(org, seat, holderSeq);
+      this.#db.prepare("update card set left = 1 where org = ? and holder = ?").run(org, holder);
+    });
+  }
+
+  removing(org: string, seat: number, holderSeq: number): boolean {
+    return this.#db.prepare("select 1 from removal where org = ? and seat = ? and holder_seq = ?").get(org, seat, holderSeq) !== undefined;
+  }
+
+  /** True the first time an event id is seen. */
+  firstSight(eventId: string, now: number): boolean {
+    return this.#db.prepare("insert or ignore into seen_event values (?, ?)").run(eventId, now).changes === 1;
+  }
+
+  #atomically<T>(fn: () => T): T {
+    this.#db.exec("begin immediate");
+    try {
+      const out = fn();
+      this.#db.exec("commit");
+      return out;
+    } catch (e) {
+      this.#db.exec("rollback");
+      throw e;
+    }
+  }
+}
