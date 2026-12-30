@@ -72,7 +72,7 @@ test("a real Vibed payment that loads someone else's card", async () => {
   const p = await c.vibed.createTopup("x", theirs, 50_000_000n, "x");
   await steal(p.payAddress as Address, p.payAmount!);
   await alarm.round();
-  assert.match(pages.join(), /Top-up of an unknown card/);
+  assert.match(pages.join(), /UNKNOWN CARD/);
 
   // The same with a card that belongs to another seat.
   pages.length = 0;
@@ -108,7 +108,7 @@ test("a failed load that is not returned", async () => {
   assert.deepEqual(pages, []);
   await c.pass(2 * 3600);
   await alarm.round();
-  assert.match(pages.join(), /Owed and not returned: \$52\.50/);
+  assert.match(pages.join(), /Owed and not returned, the payment is failed: \$52\.50/);
   await c.setTokens(c.service.address, 500_000_000n);
   await run();
   pages.length = 0;
@@ -126,8 +126,13 @@ test("a changed signer, and a relay that does not answer", async () => {
   relay.close();
   relay.closeAllConnections();
   await c.loads.sweep();
-  await alarm.round();
-  assert.match(pages.join(), /Cannot check the load/);
+  pages.length = 0;
+  for (const expected of [/^$/, /^$/, /Cannot check the load/]) {
+    pages.length = 0;
+    settings = { signer: "a" };
+    await alarm.round();
+    assert.match(pages.join(), expected);
+  }
 });
 
 test("the relay answers only its own token and its one question", async () => {
