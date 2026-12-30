@@ -191,12 +191,16 @@ export class Loads {
     return store.request(id)!;
   }
 
-  /** Moves every unfinished request one step on. Safe to run at any time and after any crash. */
-  async sweep(): Promise<void> {
+  /**
+   * Moves every unfinished request one step on. Safe to run at any time and after any crash.
+   * A quick sweep looks only at recent requests, where someone is probably waiting.
+   */
+  async sweep(quick = false): Promise<void> {
     if (this.#sweeping) return;
     this.#sweeping = true;
     try {
       for (const r of this.#d.store.requestsIn("quoted", "sent", "landed", "switching", "owed", "completed", "returned")) {
+        if (quick && this.#now() - r.createdAt > 5 * MINUTE) continue;
         try {
           await this.#step(r);
         } catch (e) {
@@ -205,6 +209,7 @@ export class Loads {
           else this.#d.page(`sweep failed in state ${r.state}: ${(e as Error).message}`, r.id);
         }
       }
+      if (quick) return;
       for (const check of [() => this.#findUnknownLoads(), () => this.#findLeavers(), () => this.freezeLeavers()]) {
         await check().catch((e: Error) => this.#d.page(`a check failed: ${e.message}`, "sweep"));
       }

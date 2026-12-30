@@ -11,7 +11,8 @@ import { Store } from "./store.ts";
 import { Vibed } from "./vibed.ts";
 
 const MAINNET = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
-const SWEEP_EVERY = 15_000;
+const QUICK_SWEEP = 3_000;
+const FULL_SWEEP = 15_000;
 
 function env(name: string): string {
   const value = process.env[name];
@@ -55,8 +56,13 @@ const service = createService({
   changes: new Changes({ store, chain, signer, mint }), store, chain, webhookSecret: env("VIBED_WEBHOOK_SECRET"), log,
 });
 
-const sweep = () => loads.sweep().catch((e: Error) => log(`sweep: ${e.message}`));
-await sweep();
-setInterval(sweep, SWEEP_EVERY);
+const sweep = (quick: boolean) => loads.sweep(quick).catch((e: Error) => log(`sweep: ${e.message}`));
+await sweep(false);
+let full = Date.now();
+setInterval(() => {
+  const quick = Date.now() - full < FULL_SWEEP;
+  if (!quick) full = Date.now();
+  void sweep(quick);
+}, QUICK_SWEEP);
 const port = Number(process.env.PORT ?? 4020);
 service.listen(port, process.env.HOST ?? "127.0.0.1", () => log(`card service on port ${port}`));

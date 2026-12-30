@@ -26,7 +26,8 @@ const ATA = address("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 const SYSTEM = address("11111111111111111111111111111111");
 const LOADER = address("BPFLoaderUpgradeab1e11111111111111111111111");
 
-export async function startLocal({ quiet = false, shift = 0 } = {}) {
+export async function startLocal({ quiet = false, shift = 0, fast = false } = {}) {
+  // `fast` makes blocks four times shorter, for tests: a person would not have time to sign.
   // `shift` moves every port, so that two of these can run side by side.
   const [RPC_PORT, VIBED_PORT, SERVICE_PORT, FUND_PORT] = [8899 + shift, 4010 + shift, 4020 + shift, 4030 + shift];
   const own = 19910 + shift;
@@ -68,7 +69,7 @@ export async function startLocal({ quiet = false, shift = 0 } = {}) {
     const url = `http://127.0.0.1:${RPC_PORT}`;
     const rpc = createSolanaRpc(url);
     const node = spawn("solana-test-validator", [
-      "--ledger", join(dir, "ledger"), "--bind-address", "127.0.0.1", "--rpc-port", `${RPC_PORT}`, "--faucet-port", `${own}`,
+      "--ledger", join(dir, "ledger"), "--bind-address", "127.0.0.1", ...(fast ? ["--ticks-per-slot", "16"] : []), "--rpc-port", `${RPC_PORT}`, "--faucet-port", `${own}`,
       "--gossip-port", `${own + 10}`, "--dynamic-port-range", `${own + 20}-${own + 60}`, "--mint", bank.address, "--quiet",
       "--account", mint, join(dir, "mint.json"),
       "--upgradeable-program", NENOS_PROGRAM_ADDRESS, new URL("../../../target/deploy/nenos.so", import.meta.url).pathname, bank.address,
