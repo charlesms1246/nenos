@@ -4,7 +4,8 @@ import { isAbove, standing, type Access } from "./access.ts";
 import type { Cards } from "./cards.ts";
 import type { Chain } from "./chain.ts";
 import type { Change, Changes } from "./changes.ts";
-import { Refused, type Loads } from "./loads.ts";
+import { Refused } from "./limits.ts";
+import type { Loads } from "./loads.ts";
 import { fromBase, toBase } from "./money.ts";
 import type { LoadRequest, Store } from "./store.ts";
 import { VibedError } from "./vibed.ts";
@@ -57,7 +58,7 @@ function action(v: unknown): Action {
 function newCard(v: any) {
   if (v === undefined || v === null) return undefined;
   if (v.type !== "standard" && v.type !== "online") throw wrong("The card type");
-  if (v.phone !== undefined && !/^\+\d{7,15}$/.test(v.phone)) throw wrong("The phone number");
+  if (v.phone !== undefined && !/^\+[1-9]\d{6,14}$/.test(v.phone)) throw wrong("The phone number");
   return { type: v.type as "standard" | "online", phone: v.phone as string | undefined };
 }
 function change(b: any): Change {
@@ -108,7 +109,9 @@ export function createService(d: {
   const { access, loads, cards, changes, store, chain } = d;
 
   async function route(req: IncomingMessage): Promise<unknown> {
-    const path = req.url!.split("?")[0]!.split("/").slice(1).map(decodeURIComponent);
+    // Every name in our addresses is plain, so nothing needs decoding.
+    const path = req.url!.split("?")[0]!.split("/").slice(1);
+    if (path.some((p) => !/^[\w-]*$/.test(p))) throw wrong("The address");
     const call = `${req.method} ${path[0]}`;
     const raw = await read(req);
 
@@ -153,14 +156,12 @@ export function createService(d: {
         price: { onCard: fromBase(onCard), cardPrice: fromBase(cardPrice), vibedFee: fromBase(vibedFee), ourFee: fromBase(ourFee) },
       };
     }
-    if (call === "POST loads" && path[2] === "submit") return showLoad(await loads.submit(uuid(path[1]), me, bytes(body.tx, "The transaction")));
-    if (call === "GET loads" && path.length === 2) {
+    if (path[0] === "loads" && path[1]) {
       const r = store.request(uuid(path[1]));
-      if (r) {
-        const s = await standing({ chain, store }, r.org as Address, r.seat, me);
-        if (s.self || isAbove(s)) return showLoad(r);
-      }
-      throw new Refused("Unknown request.", 404);
+      const s = r && (await standing({ chain, store }, r.org as Address, r.seat, me));
+      if (!r || !(s!.self || isAbove(s!))) throw new Refused("Unknown request.", 404);
+      if (req.method === "GET" && path.length === 2) return showLoad(r);
+      if (req.method === "POST" && path[2] === "submit") return showLoad(await loads.submit(r.id, me, bytes(body.tx, "The transaction")));
     }
 
     if (call === "POST changes" && path.length === 1) {

@@ -57,7 +57,9 @@ async function change(who: KeyPairSigner, token: string, body: object) {
 test("sign-in works once, only for the wallet that was asked", async () => {
   const { message } = await call(null, "POST", "/signin/challenge", { wallet: c.member.address });
   assert.equal((await call(null, "POST", "/signin", await signed(c.stranger, message))).status, 401);
-  assert.equal((await call(null, "POST", "/signin", await signed(c.member, message))).status, 401, "a failed try uses it up");
+  assert.equal((await call(null, "POST", "/signin", await signed(c.member, message.replace("no money", "a little money")))).status, 401);
+  assert.equal((await call(null, "POST", "/signin", await signed(c.member, message))).status, 200);
+  assert.equal((await call(null, "POST", "/signin", await signed(c.member, message))).status, 401, "it works once");
   const token = await login(c.member);
   assert.equal((await call(token, "GET", "/session")).wallet, c.member.address);
   assert.equal((await call("nonsense", "GET", "/session")).status, 401);

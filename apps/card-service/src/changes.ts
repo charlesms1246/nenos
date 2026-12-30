@@ -1,16 +1,18 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { createNoopSigner, type Address, type Instruction, type TransactionPartialSigner } from "@solana/kit";
 import { createSeat, findOrgPda, getCreateOrgInstructionAsync, moveSeat, setHolder, setTerms } from "@nenos/client";
-import { EMPTY, Expiring, isAbove, manages, standing, type Standing } from "./access.ts";
+import { EMPTY, isAbove, manages, standing, type Standing } from "./access.ts";
 import { buildTx, coSign, type Chain } from "./chain.ts";
-import { Refused } from "./loads.ts";
+import { Expiring, Quota, Refused } from "./limits.ts";
 import type { Store } from "./store.ts";
 
 const DAY = 24 * 60 * 60_000;
 const MAX_LEVELS = 8;
 /** We pay the fees and rent, so nobody gets to do this without end. */
-const CHANGES_PER_ORG = 300;
-const NEW_ORGS = 50;
+const CHANGES = 100;
+const NEW_COMPANIES = 3;
+const ALL_NEW_COMPANIES = 50;
+const LATER = "Too many changes today. Try again tomorrow.";
 
 export type Change =
   | { kind: "createOrg"; limit: bigint; signMax: bigint; holder: Address | null }
@@ -24,14 +26,14 @@ const ids = (s: Standing) => s.path.map((p) => p.seatId);
 /** Changes to the tree. We build and pay for them, and a person signs them. The program decides if they are allowed. */
 export class Changes {
   #d: { store: Store; chain: Chain; signer: TransactionPartialSigner; mint: Address };
-  #waiting: Expiring<{ tx: Uint8Array; wallet: Address }>;
-  #used = new Map<string, { day: number; count: number }>();
-  #now: () => number;
+  #waiting: Expiring<{ tx: Uint8Array; wallet: Address; change: Change }>;
+  #used: Quota;
 
   constructor(deps: { store: Store; chain: Chain; signer: TransactionPartialSigner; mint: Address; now?: () => number }) {
     this.#d = deps;
-    this.#now = deps.now ?? Date.now;
-    this.#waiting = new Expiring(5 * 60_000, this.#now);
+    const now = deps.now ?? Date.now;
+    this.#waiting = new Expiring(5 * 60_000, 20, now);
+    this.#used = new Quota(DAY, now);
   }
 
   async prepare(change: Change, wallet: Address): Promise<{ id: string; tx: Uint8Array; org: Address }> {
@@ -39,14 +41,9 @@ export class Changes {
     if ("holder" in change && change.holder === signer.address) throw new Refused("This wallet cannot hold a seat.", 400);
     if ("seat" in change && change.seat === 0) throw new Refused("Only the owner's tool can change seat 0.", 403);
     const { org, instruction } = await this.#build(change, wallet);
-    // Emptying a seat is never held back.
-    if (!(change.kind === "setHolder" && change.holder === null)) {
-      if (change.kind === "createOrg") this.#count("new organisations", NEW_ORGS);
-      else this.#count(org, CHANGES_PER_ORG);
-    }
     const tx = buildTx(signer.address, await chain.lifetime(), [instruction]);
     const id = randomUUID();
-    this.#waiting.set(id, { tx, wallet });
+    this.#waiting.set(id, { tx, wallet, change }, wallet);
     return { id, tx, org };
   }
 
@@ -59,12 +56,23 @@ export class Changes {
     } catch (e) {
       throw new Refused(`Not sent: ${(e as Error).message}.`, 400);
     }
+    const { change } = waiting;
+    if (change.kind === "createOrg") {
+      this.#used.take(wallet, NEW_COMPANIES, LATER);
+      this.#used.take("all", ALL_NEW_COMPANIES, "No more new companies today. Try again tomorrow.");
+    } else {
+      // Their place in the tree may have changed since this was prepared.
+      await this.#build(change, wallet);
+      const stops = (change.kind === "setHolder" && change.holder === null) || (change.kind === "setTerms" && change.active === false);
+      // Taking someone out or closing a branch is never held back.
+      if (!stops) this.#used.take(`${change.org} ${wallet}`, CHANGES, LATER);
+    }
     try {
       await this.#d.chain.send(signed.tx);
     } catch {
       throw new Refused("Solana refused this change. Reload the page and try again.");
     }
-    this.#waiting.take(id);
+    this.#waiting.delete(id);
     return { signature: signed.signature };
   }
 
@@ -92,9 +100,9 @@ export class Changes {
     if (!isAbove(s)) throw new Refused("Only someone above this seat can change it.", 403);
     if (change.kind === "moveSeat") {
       const to = await standing(this.#d, org, change.newParent, wallet);
-      const place = this.#placeIn(org, to, wallet);
       if (to.path.some((p) => p.seatId === change.seat)) throw new Refused("A seat cannot move below itself.");
-      if (!s.owner && !ids(s).slice(1).includes(to.path[place]!.seatId)) throw new Refused("You must be above both places.", 403);
+      const now = ids(s).slice(1);
+      const place = this.#placeIn(org, to, wallet, (id) => now.includes(id));
       return { org, instruction: await moveSeat({ authority: human, org, seatId: change.seat, newParentPath: ids(to), above: s.owner ? [] : ids(s).slice(1), signerIndex: place }) };
     }
 
@@ -106,22 +114,14 @@ export class Changes {
   }
 
   /** The place in a parent's path from which this wallet may put a seat under it. */
-  #placeIn(org: Address, parent: Standing, wallet: Address): number {
+  #placeIn(org: Address, parent: Standing, wallet: Address, allowed = (_seat: number) => true): number {
     const { path, owner } = parent;
     if (path.some((s) => !s.active)) throw new Refused("This branch is closed.");
     if (!path[0]!.canManage) throw new Refused("The seat above must be allowed to manage.");
     if (path.length >= MAX_LEVELS) throw new Refused(`A company can be at most ${MAX_LEVELS} levels deep.`);
     if (owner) return 0;
-    const place = path.findIndex((_, i) => manages(this.#d.store, org, path, i, wallet));
-    if (place < 0) throw new Refused("You are not above this seat.", 403);
+    const place = path.findIndex((p, i) => allowed(p.seatId) && manages(this.#d.store, org, path, i, wallet));
+    if (place < 0) throw new Refused("You are not above this place.", 403);
     return place;
-  }
-
-  #count(key: string, max: number) {
-    const day = Math.floor(this.#now() / DAY);
-    const used = this.#used.get(key);
-    const count = used?.day === day ? used.count + 1 : 1;
-    if (count > max) throw new Refused("Too many changes today. Try again tomorrow.", 429);
-    this.#used.set(key, { day, count });
   }
 }

@@ -1,83 +1,64 @@
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { getPublicKeyFromAddress, signatureBytes, verifySignature, type Address } from "@solana/kit";
 import type { Seat } from "@nenos/client";
 import type { Chain } from "./chain.ts";
-import { Refused } from "./loads.ts";
+import { Expiring, Refused } from "./limits.ts";
 import type { Store } from "./store.ts";
 
 export const EMPTY = "11111111111111111111111111111111" as Address;
 const MINUTE = 60_000;
 const SESSION = 12 * 60 * MINUTE;
-const MAX_WAITING = 10_000;
-
-/** A map whose entries disappear after a while. */
-export class Expiring<T> {
-  #map = new Map<string, { value: T; until: number }>();
-  #now: () => number;
-  #life: number;
-  constructor(life: number, now: () => number) {
-    this.#life = life;
-    this.#now = now;
-  }
-  set(key: string, value: T): number {
-    // Entries are in order of age, because all live equally long.
-    for (const [k, e] of this.#map) {
-      if (e.until > this.#now()) break;
-      this.#map.delete(k);
-    }
-    if (this.#map.size >= MAX_WAITING) throw new Refused("Too many requests. Try again in a few minutes.", 429);
-    const until = this.#now() + this.#life;
-    this.#map.set(key, { value, until });
-    return until;
-  }
-  get(key: string): T | undefined {
-    const e = this.#map.get(key);
-    return e && e.until > this.#now() ? e.value : undefined;
-  }
-  take(key: string): T | undefined {
-    const value = this.get(key);
-    this.#map.delete(key);
-    return value;
-  }
-}
+const VALID = 5 * MINUTE;
 
 /**
  * Sign-in and fresh confirmations. The wallet signs a message that we wrote, and each message works once.
+ * Unsigned messages are not remembered: a seal shows that we wrote them, so nobody can fill a list by asking.
  * shortcut: kept in memory, so a restart signs everyone out. Move to the store when there is more than one process.
  */
 export class Access {
   #site: string;
-  #asked: Expiring<{ wallet: Address; purpose: string }>;
+  #now: () => number;
+  #key = randomBytes(32);
+  #used = new Map<string, number>();
   #sessions: Expiring<Address>;
 
   constructor(site: string, now: () => number = Date.now) {
     this.#site = site;
-    this.#asked = new Expiring(5 * MINUTE, now);
-    this.#sessions = new Expiring(SESSION, now);
+    this.#now = now;
+    this.#sessions = new Expiring(SESSION, 5, now);
   }
 
+  #seal = (text: string, purpose: string) => createHmac("sha256", this.#key).update(JSON.stringify([purpose, text])).digest("hex");
+
   ask(wallet: Address, purpose: string, words: string): string {
-    const message = [
-      `${this.#site} asks you to ${words}.`, "", `Wallet: ${wallet}`,
-      "This signature moves no money. It works once, for 5 minutes.", `Code: ${randomBytes(16).toString("hex")}`,
+    const text = [
+      `${this.#site} asks you to ${words}.`, "", `Wallet: ${wallet}`, "This signature moves no money. It works once.",
+      `Valid until: ${new Date(this.#now() + VALID).toISOString()}`, `Code: ${randomBytes(16).toString("hex")}`,
     ].join("\n");
-    this.#asked.set(message, { wallet, purpose });
-    return message;
+    return `${text}-${this.#seal(text, purpose)}`;
   }
 
   /** The wallet that signed the message, if we wrote it for this purpose. */
   async confirm(message: string, signature: Uint8Array, purpose: string): Promise<Address> {
-    const asked = this.#asked.take(message);
     const refuse = () => new Refused("This confirmation is wrong or too old. Try again.", 401);
-    if (!asked || asked.purpose !== purpose || signature.length !== 64) throw refuse();
-    const key = await getPublicKeyFromAddress(asked.wallet);
+    const text = message.slice(0, -65);
+    const [seal, given] = [Buffer.from(this.#seal(text, purpose)), Buffer.from(message.slice(-64))];
+    if (seal.length !== given.length || !timingSafeEqual(seal, given) || signature.length !== 64) throw refuse();
+    // We wrote every line, so they can be read back.
+    const wallet = /^Wallet: (.+)$/m.exec(text)![1] as Address;
+    const until = Date.parse(/^Valid until: (.+)$/m.exec(text)![1]!);
+    if (until <= this.#now()) throw refuse();
+    const key = await getPublicKeyFromAddress(wallet);
     if (!(await verifySignature(key, signatureBytes(signature), new TextEncoder().encode(message)))) throw refuse();
-    return asked.wallet;
+    for (const [old, end] of this.#used) if (end <= this.#now()) this.#used.delete(old);
+    if (this.#used.has(message)) throw refuse();
+    this.#used.set(message, until);
+    return wallet;
   }
 
   open(wallet: Address) {
     const token = randomBytes(32).toString("base64url");
-    return { token, wallet, expiresAt: this.#sessions.set(token, wallet) };
+    return { token, wallet, expiresAt: this.#sessions.set(token, wallet, wallet) };
   }
 
   wallet(token: string): Address {
@@ -87,7 +68,7 @@ export class Access {
   }
 
   close(token: string) {
-    this.#sessions.take(token);
+    this.#sessions.delete(token);
   }
 }
 

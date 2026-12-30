@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { address, createKeyPairSignerFromBytes, createSolanaRpc } from "@solana/kit";
+import { address, createDefaultRpcTransport, createKeyPairSignerFromBytes, createSolanaRpcFromTransport, type RpcTransport } from "@solana/kit";
 import { fetchConfig, findConfigPda } from "@nenos/client";
 import { Access } from "./access.ts";
 import { Cards } from "./cards.ts";
@@ -30,7 +30,10 @@ function page(what: string, id: string) {
 }
 
 const key = env("VIBED_API_KEY");
-const rpc = createSolanaRpc(env("SOLANA_RPC_URL"));
+// One call that never ends would hold up every sweep.
+const transport = createDefaultRpcTransport({ url: env("SOLANA_RPC_URL") });
+const rpc = createSolanaRpcFromTransport(((call) =>
+  transport({ ...call, signal: AbortSignal.any([AbortSignal.timeout(20_000), ...(call.signal ? [call.signal] : [])]) })) as RpcTransport);
 // This build is for test money. Both checks stay until the program has been audited.
 if (!key.startsWith("vbd_test_")) throw new Error("Only a Vibed test key is allowed");
 if ((await rpc.getGenesisHash().send()) === MAINNET) throw new Error("This build does not run on mainnet");

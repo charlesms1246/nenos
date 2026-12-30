@@ -25,9 +25,12 @@ const TOKEN = address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 const ATA = address("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 const SYSTEM = address("11111111111111111111111111111111");
 const LOADER = address("BPFLoaderUpgradeab1e11111111111111111111111");
-const RPC_PORT = 8899, VIBED_PORT = 4010, SERVICE_PORT = 4020, FUND_PORT = 4030;
 
-export async function startLocal({ quiet = false } = {}) {
+export async function startLocal({ quiet = false, shift = 0 } = {}) {
+  // `shift` moves every port, so that two of these can run side by side.
+  const [RPC_PORT, VIBED_PORT, SERVICE_PORT, FUND_PORT] = [8899 + shift, 4010 + shift, 4020 + shift, 4030 + shift];
+  const own = 19910 + shift;
+  if (await fetch(`http://127.0.0.1:${RPC_PORT}`).then(() => true, () => false)) throw new Error(`port ${RPC_PORT} is in use`);
   const dir = mkdtempSync(join(tmpdir(), "nenos-local-"));
   const running: ChildProcess[] = [];
   const closers: (() => unknown)[] = [];
@@ -65,8 +68,8 @@ export async function startLocal({ quiet = false } = {}) {
     const url = `http://127.0.0.1:${RPC_PORT}`;
     const rpc = createSolanaRpc(url);
     const node = spawn("solana-test-validator", [
-      "--ledger", join(dir, "ledger"), "--bind-address", "127.0.0.1", "--rpc-port", `${RPC_PORT}`, "--faucet-port", "19910",
-      "--gossip-port", "19920", "--dynamic-port-range", "19930-19970", "--mint", bank.address, "--quiet",
+      "--ledger", join(dir, "ledger"), "--bind-address", "127.0.0.1", "--rpc-port", `${RPC_PORT}`, "--faucet-port", `${own}`,
+      "--gossip-port", `${own + 10}`, "--dynamic-port-range", `${own + 20}-${own + 60}`, "--mint", bank.address, "--quiet",
       "--account", mint, join(dir, "mint.json"),
       "--upgradeable-program", NENOS_PROGRAM_ADDRESS, new URL("../../../target/deploy/nenos.so", import.meta.url).pathname, bank.address,
     ], { stdio: ["ignore", "ignore", "inherit"] });
@@ -148,7 +151,7 @@ export async function startLocal({ quiet = false } = {}) {
     });
     await new Promise<void>((done) => door.listen(FUND_PORT, "127.0.0.1", done));
     closers.push(() => door.close());
-    return { api, rpc: url, mint, fake, fund, stop, log: () => log };
+    return { api, rpc: url, mint, fund, fundUrl: `http://127.0.0.1:${FUND_PORT}/fund`, fake, stop, log: () => log };
   } catch (e) {
     await stop();
     throw e;
@@ -162,7 +165,7 @@ Card service   ${local.api}
 Solana         ${local.rpc}
 Test USDC      ${local.mint}
 Fake Vibed     ${local.fake.url}
-Test money     POST http://127.0.0.1:${FUND_PORT}/fund { "wallet": "...", "usdc": "5000", "sol": "1" }
+Test money     POST ${local.fundUrl} { "wallet": "...", "usdc": "5000", "sol": "1" }
 Stop with Ctrl-C.`);
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => void local.stop().then(() => process.exit(0)));
 }

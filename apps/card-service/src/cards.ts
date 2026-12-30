@@ -1,7 +1,8 @@
 import type { Address } from "@solana/kit";
 import { EMPTY, isAbove, standing, type Standing } from "./access.ts";
 import type { Chain } from "./chain.ts";
-import { Refused, type Loads } from "./loads.ts";
+import { Refused } from "./limits.ts";
+import type { Loads } from "./loads.ts";
 import { fromBase } from "./money.ts";
 import type { CardRow, Store } from "./store.ts";
 import type { Vibed } from "./vibed.ts";
@@ -44,29 +45,27 @@ export class Cards {
   async setFrozen(org: Address, seat: number, wallet: Address, frozen: boolean) {
     const s = await standing(this.#d, org, seat, wallet);
     if (!s.self && !isAbove(s)) throw new Refused(NOT_YOURS, 403);
-    const row = this.#current(org, s);
-    if (!row) throw new Refused("There is no card in this seat.", 404);
+    const { id } = this.#current(org, s) ?? {};
+    if (!id) throw new Refused("There is no card in this seat.", 404);
+    const now = () => this.#store.cards({ id })[0]!;
+    const above = isAbove(s);
 
-    if (frozen) {
-      await this.#vibed.setFrozen(row.id, true);
-      const now = this.#store.cards({ id: row.id })[0]!;
+    const usable = await this.#d.loads.exclusive(id, async () => {
+      if (now().left) throw new Refused("This person is being removed.");
+      if (!frozen && now().frozenBy === "above" && !above) throw new Refused("Someone above you froze this card. Ask them to unfreeze it.", 403);
+      await this.#vibed.setFrozen(id, frozen);
+      if (now().left) return false;
       // A person's own freeze must not replace one made from above.
-      if (!now.left && !(now.frozenBy === "above" && !isAbove(s))) {
-        this.#store.setFrozenBy(row.id, isAbove(s) ? "above" : "holder");
-      }
-      return { frozen: true };
-    }
-
-    if (row.frozenBy === "above" && !isAbove(s)) throw new Refused("Someone above you froze this card. Ask them to unfreeze it.", 403);
-    await this.#vibed.setFrozen(row.id, false);
-    if (this.#store.cards({ id: row.id })[0]!.left) {
-      // The person was removed while we were waiting, so freeze it again.
-      this.#store.setFrozenBy(row.id, null);
+      if (!frozen) this.#store.setFrozenBy(id, null);
+      else if (above || now().frozenBy !== "above") this.#store.setFrozenBy(id, above ? "above" : "holder");
+      return true;
+    });
+    if (!usable) {
+      // The person was removed while we were waiting.
       await this.#d.loads.freezeLeavers();
       throw new Refused("This person is being removed.");
     }
-    this.#store.setFrozenBy(row.id, null);
-    return { frozen: false };
+    return { frozen };
   }
 
   /** Card details, codes or a wallet link. Only for the person in the seat, after a fresh signature. */

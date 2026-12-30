@@ -1,9 +1,12 @@
 import { isOffCurveAddress, type Address, type TransactionPartialSigner } from "@solana/kit";
 import type { Seat } from "@nenos/client";
 import { buildClose, buildLoad, buildReturn, coSign, type Chain } from "./chain.ts";
+import { Quota, Refused } from "./limits.ts";
 import { fromBase } from "./money.ts";
 import type { LoadRequest, Store } from "./store.ts";
 import { checkPayment, quote, VibedError, type CardType, type Quote, type Vibed } from "./vibed.ts";
+
+export { Refused };
 
 const EMPTY = "11111111111111111111111111111111";
 const MINUTE = 60_000;
@@ -13,15 +16,6 @@ const LATE = 90 * MINUTE;
 const MIN_PAYMENT_LEFT = HOUR;
 /** The program keeps a load record this long. A little more allows for clock differences. */
 const RECORD_AGE = 48 * HOUR + 10 * MINUTE;
-
-/** A refusal the person can read. Anything else is an internal error. */
-export class Refused extends Error {
-  status: number;
-  constructor(message: string, status = 409) {
-    super(message);
-    this.status = status;
-  }
-}
 
 export interface LoadInput {
   id: string;
@@ -63,10 +57,13 @@ export class Loads {
   #d: Deps;
   #now: () => number;
   #sweeping = false;
+  #busy = new Map<string, Promise<unknown>>();
+  #quotes: Quota;
 
   constructor(deps: Deps) {
     this.#d = deps;
     this.#now = deps.now ?? Date.now;
+    this.#quotes = new Quota(HOUR, this.#now);
   }
 
   /** Prepares a load, or prepares it again after its transaction died. Repeating a call is safe. */
@@ -85,6 +82,9 @@ export class Loads {
     if (target.holder === EMPTY) throw new Refused("Nobody is in this seat.");
     if (old && old.holderSeq !== target.holderSeq) throw new Refused("The person in this seat has changed.");
     if (path.some((s) => !s.active)) throw new Refused("This branch is closed.");
+    if (!path.some((s, i) => s.holder === input.human && (i === 0 || s.canManage))) {
+      throw new Refused("You are not allowed to load this card.", 403);
+    }
     this.#refuseIfLeaving(input.org, target);
 
     this.#refuseIfBusy({ id: input.id, org: input.org, seat: input.seat, holderSeq: target.holderSeq });
@@ -94,13 +94,16 @@ export class Loads {
 
     const place = signerPlace(path, input.human, q.total);
     if (place < 0) {
-      const involved = path.some((s, i) => s.holder === input.human && (i === 0 || s.canManage));
-      if (!involved) throw new Refused("You are not allowed to load this card.", 403);
       const approver = path.findIndex((s, i) => i > 0 && s.holder !== EMPTY && s.canManage && path.slice(i).every((a) => q.total <= a.signMax));
       if (approver < 0) throw new Refused(`Nobody above can approve $${fromBase(q.total)}.`);
       return { status: "approval", seat: path[approver]!.seatId, total: q.total };
     }
     this.#refuseIfLeaving(input.org, path[place]!);
+
+    // Asked before Vibed is: an order that nobody can pay for could count against all our customers.
+    const inVault = await chain.usdc(input.org);
+    if (q.total > inVault) throw new Refused(`The company account holds $${fromBase(inVault)}. This needs $${fromBase(q.total)}.`);
+    if (!old) this.#quotes.take(`${input.org} ${input.seat} ${target.holderSeq}`, 10, "Too many requests. Try again in an hour.");
 
     const payment = old
       ? await vibed.payment(old.paymentId!)
@@ -216,11 +219,11 @@ export class Loads {
     this.#d.store.move(r.id, "quoted", paid ? "landed" : "dropped");
   }
 
-  /** Loads on chain that we have no request for, or gave up on. Only a restore from an old backup can cause this. */
+  /** Loads on chain that we have no request for, or think are unpaid. Only a restore from an old backup can cause this. */
   async #findUnknownLoads() {
     for (const record of await this.#d.chain.records()) {
       const r = this.#d.store.requestByAddress(record.payAddress);
-      if (r?.state === "dropped") this.#d.store.move(r.id, "dropped", "landed");
+      if (r?.state === "dropped" || r?.state === "quoted") this.#d.store.move(r.id, r.state, "landed");
       if (!r) {
         this.#d.page(`a load of $${fromBase(record.amountLeft)} from seat ${record.seatId} is on chain but not in our records`, record.payAddress);
       }
@@ -234,6 +237,10 @@ export class Loads {
   async #findLeavers() {
     for (const card of this.#d.store.cards({})) {
       if (card.left) continue;
+      if (this.#d.store.removing(card.org, card.seat, card.holderSeq)) {
+        this.#d.store.markLeaver(card.id);
+        continue;
+      }
       try {
         const [seat] = await this.#d.chain.seatPath(card.org as Address, card.seat);
         // This cannot be undone, and a node that is behind may show an earlier holder. The number only grows.
@@ -245,12 +252,26 @@ export class Loads {
     }
   }
 
+  /** Runs one freeze or unfreeze of a card at a time, so that the last one asked for is the one that counts. */
+  exclusive<T>(cardId: string, fn: () => Promise<T>): Promise<T> {
+    const mine = (this.#busy.get(cardId) ?? Promise.resolve()).then(fn, fn);
+    this.#busy.set(cardId, mine);
+    const done = () => { if (this.#busy.get(cardId) === mine) this.#busy.delete(cardId); };
+    mine.then(done, done);
+    return mine;
+  }
+
   /** Tries again until it works. Until then the card is shown as still usable. */
   async freezeLeavers(): Promise<void> {
     for (const id of this.#d.store.leaversToFreeze()) {
       try {
-        if (!(await this.#d.vibed.card(id)).frozen) await this.#d.vibed.setFrozen(id, true);
-        this.#d.store.setFrozenBy(id, "removal");
+        await this.exclusive(id, async () => {
+          // Always sent, even if the card looks frozen: an unfreeze whose answer was lost may still take effect.
+          await this.#d.vibed.setFrozen(id, true).catch(async (e) => {
+            if (!(await this.#d.vibed.card(id)).frozen) throw e;
+          });
+          this.#d.store.setFrozenBy(id, "removal");
+        });
       } catch (e) {
         this.#d.page(`a leaver's card is still usable: ${(e as Error).message}`, id);
       }
@@ -263,9 +284,7 @@ export class Loads {
     const age = this.#now() - r.createdAt;
     switch (r.state) {
       case "quoted":
-        // Normally unpaid. After a restore from backup, the chain may know better than we do.
-        if (await chain.record(payAddress)) store.move(r.id, "quoted", "landed");
-        else if (age > 24 * HOUR) await this.#drop(r);
+        if (age > 24 * HOUR) await this.#drop(r);
         return;
 
       case "sent": {

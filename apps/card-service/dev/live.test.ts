@@ -9,7 +9,7 @@ import { fromBase, toBase } from "../src/money.ts";
 import { startLocal } from "./local.ts";
 
 let local: Awaited<ReturnType<typeof startLocal>>;
-before(async () => { local = await startLocal({ quiet: true }); }, { timeout: 180_000 });
+before(async () => { local = await startLocal({ quiet: true, shift: 100 }); }, { timeout: 180_000 });
 after(() => local?.stop());
 
 test("a company from nothing to a working card, a failed load and a removal", { timeout: 400_000 }, async () => {
