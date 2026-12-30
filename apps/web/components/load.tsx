@@ -6,8 +6,19 @@ import { dollars, toUnits, typedDollars } from "../lib/money.ts";
 import { signTransaction, walletError } from "../lib/wallet.ts";
 import { Limits, type Limit } from "./bars.tsx";
 
-type Quote = { tx: string; total: string; price: { onCard: string; cardPrice: string; vibedFee: string; ourFee: string } };
+export type Quote = { tx: string; total: string; price: { onCard: string; cardPrice: string; vibedFee: string; ourFee: string } };
 const money = (text: string) => dollars(toUnits(text) ?? 0n);
+
+export const TRUST = "Your wallet cannot confirm the card, or that the address is Vibed's. You are trusting our service for both.";
+export const Price = ({ quote }: { quote: Quote }) => (
+  <dl className="price">
+    <dt>On the card</dt><dd>{money(quote.price.onCard)}</dd>
+    {toUnits(quote.price.cardPrice) !== 0n && <><dt>Price of the card</dt><dd>{money(quote.price.cardPrice)}</dd></>}
+    <dt>Vibed fee</dt><dd>{money(quote.price.vibedFee)}</dd>
+    <dt>Nenos fee</dt><dd>{money(quote.price.ourFee)}</dd>
+    <dt className="total">Leaves the company vault</dt><dd className="total">{money(quote.total)}</dd>
+  </dl>
+);
 
 /** Loads the seat's virtual card, or orders one when `order` is set. */
 export function LoadCard({ org, seat, wallet, limits, order = false }: { org: string; seat: number; wallet: string; limits: Limit[]; order?: boolean }) {
@@ -42,7 +53,7 @@ export function LoadCard({ org, seat, wallet, limits, order = false }: { org: st
     setStep("");
     if (answer.error !== undefined) return setError(answer.error);
     if (answer.ok.status === "sign") return setQuote(answer.ok);
-    setNote(`This is more than you can sign for alone. It was sent to ${"approver" in answer.ok ? answer.ok.approver : "a manager above"}.`);
+    setNote(`This is more than you can sign for alone. It was sent to ${answer.ok.approver}.`);
     setAmount("");
     setId("");
     router.refresh();
@@ -74,7 +85,7 @@ export function LoadCard({ org, seat, wallet, limits, order = false }: { org: st
             <legend>Which virtual card</legend>
             <label className="check"><input type="radio" name="type" checked={type === "standard"} onChange={() => { setType("standard"); reset(); }} />Standard: online and phone wallets</label>
             <label className="check"><input type="radio" name="type" checked={type === "online"} onChange={() => { setType("online"); reset(); }} />Online only</label>
-            {type === "standard" && <label>Mobile number for payment codes<input type="tel" autoComplete="tel" required pattern="\+[0-9]{7,15}" title="Start with + and the country code, such as +14155550123" placeholder="+14155550123" value={phone} onChange={(e) => { setPhone(e.target.value); reset(); }} /></label>}
+            {type === "standard" && <label>Mobile number for payment codes<input type="tel" autoComplete="tel" required pattern="\+[1-9][0-9]{6,14}" title="Start with + and the country code, such as +14155550123" placeholder="+14155550123" value={phone} onChange={(e) => { setPhone(e.target.value); reset(); }} /></label>}
           </fieldset>
         )}
         {!quote && (
@@ -83,13 +94,7 @@ export function LoadCard({ org, seat, wallet, limits, order = false }: { org: st
           </label>
         )}
         {quote && (
-          <dl className="price">
-            <dt>On the card</dt><dd>{money(quote.price.onCard)}</dd>
-            {toUnits(quote.price.cardPrice) !== 0n && <><dt>Price of the card</dt><dd>{money(quote.price.cardPrice)}</dd></>}
-            <dt>Vibed fee</dt><dd>{money(quote.price.vibedFee)}</dd>
-            <dt>Nenos fee</dt><dd>{money(quote.price.ourFee)}</dd>
-            <dt className="total">Leaves the company vault</dt><dd className="total">{money(quote.total)}</dd>
-          </dl>
+          <Price quote={quote} />
         )}
         <div className="row">
           <button className="button primary" disabled={step !== ""}>{step || (quote ? "Sign and load" : "See the full price")}</button>
@@ -97,7 +102,7 @@ export function LoadCard({ org, seat, wallet, limits, order = false }: { org: st
         </div>
         {error && <p className="bad" role="alert">{error}</p>}
         {note && <p role="status">{note}</p>}
-        {quote && <p className="muted">Your wallet cannot confirm the card, or that the address is Vibed's. You are trusting our service for both.</p>}
+        {quote && <p className="muted">{TRUST}</p>}
       </form>
       <div>
         <h3>Every limit this must pass</h3>

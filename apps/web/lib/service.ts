@@ -56,6 +56,11 @@ export const getCard = (org: string, seat: number) => callService<CardView>("GET
 export interface Owed { requestId: string; seat: number; amount: string; reason: string }
 export const getOwed = async (org: string) => (await callService<{ owed: Owed[] }>("GET", `/orgs/${org}/owed`)).owed;
 
+export type LeaverCard =
+  | { id: string; seat: number; outOfReach: true }
+  | { id: string; seat: number; outOfReach?: false; last4: string | null; frozen: boolean; balance: string | null };
+export const getLeaverCards = async (org: string, seat: number) => (await callService<{ cards: LeaverCard[] }>("GET", `/orgs/${org}/seats/${seat}/removal`)).cards;
+
 export type LoadState = "quoted" | "sent" | "landed" | "switching" | "completed" | "owed" | "returned" | "dropped";
 export interface Load { id: string; org: string; seat: number; kind: string; onCard: string; total: string; state: LoadState; signature: string | null }
 export const getLoad = (id: string) => callService<Load>("GET", `/loads/${id}`);

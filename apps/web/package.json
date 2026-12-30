@@ -13,7 +13,7 @@
     "northwind": "node dev/northwind.ts",
     "check": "tsc && tsc -p tsconfig.dev.json",
     "test": "node --test 'test/*.test.ts'",
-    "e2e": "node --test test/screens.e2e.ts"
+    "e2e": "node --test 'test/*.e2e.ts'"
   },
   "dependencies": {
     "@nenos/client": "workspace:*",

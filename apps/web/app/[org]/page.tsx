@@ -4,6 +4,9 @@ import Link from "next/link";
 import { Bar } from "../../components/bars.tsx";
 import { Person } from "../../components/person.tsx";
 import { Shell } from "../../components/shell.tsx";
+import { Unfinished } from "../../components/unfinished.tsx";
+import { getStranded } from "../../lib/db.ts";
+import { openRemovals } from "../../lib/removal.ts";
 import type { Company, Seat } from "../../lib/company.ts";
 import { dollars, min, toUnits } from "../../lib/money.ts";
 import { getCard, getOwed } from "../../lib/service.ts";
@@ -32,6 +35,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ org: s
   const top = company.seats[0];
   const seesAll = isOwner || top.holder === wallet;
   const risk = seesAll ? await getRisk(company).catch(() => null) : null;
+  const stranded = getStranded(company.org).reduce((sum, amount) => sum + (toUnits(amount) ?? 0n), 0n);
   const scale = company.seats.reduce((most, s) => (s.limit > most ? s.limit : most), 1n);
   const short = company.balance < top.left;
 
@@ -42,9 +46,11 @@ export default async function CompanyPage({ params }: { params: Promise<{ org: s
         <p><strong className="num">{dollars(top.left)}</strong> left of {dollars(top.limit)} this month. Limits reset on {company.resets}, UTC.</p>
       </div>
 
+      <Unfinished org={company.org} removals={openRemovals(company, wallet)} />
+
       <div className="split">
         <section className="panel tree" aria-labelledby="seats">
-          <header><h2 id="seats">Seats</h2><p className="legend"><i className="spent" />spent <i className="room" />limit. All bars use one scale</p></header>
+          <header><h2 id="seats">Seats</h2><p className="legend"><i className="used" />loaded <i className="room" />limit. All bars use one scale</p></header>
           <ul>
             {inOrder(company).map((s) => {
               const below = childrenOf(company, s.id);
@@ -66,7 +72,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ org: s
                     <span className="who"><b>{s.title}</b><Person name={s.person} seat={s.id} /></span>
                     <span className="budget">
                       <Bar limit={s.limit} spent={s.spent} scale={scale} closed={!s.open} />
-                      <small>{dollars(s.spent)} of {dollars(s.limit)}{promised > s.limit && `, promised ${dollars(promised)} below`}</small>
+                      <small>{dollars(s.spent)} loaded of {dollars(s.limit)}{promised > s.limit && `, promised ${dollars(promised)} below`}</small>
                     </span>
                     <span className="left num">{s.open ? <><b>{dollars(s.left)}</b><small>{cap ? `left, set by ${cap.title}` : "left"}</small></> : <><b>Closed</b><small>no loads</small></>}</span>
                   </Link>
@@ -96,6 +102,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ org: s
                   </dl>
                 </>
               ) : <p className="bad">The card balances could not be read, so this figure is not known right now.</p>}
+              {stranded > 0n && <p className="muted">Not counted: {dollars(stranded)} left on the frozen cards of people who were removed. It cannot be moved back.</p>}
               <p className="muted">If your owner key or our program's upgrade key is stolen: everything in the vault.</p>
             </section>
           )}

@@ -2,17 +2,21 @@ import "server-only";
 import { cache } from "react";
 import { address, createSolanaRpc, fetchEncodedAccount, isAddress, type Address, type Base58EncodedBytes, type Signature } from "@solana/kit";
 import { fetchAllSeat, fetchMaybeOrg, findSeatPda, findUsdcAccount, getSeatDecoder, NENOS_PROGRAM_ADDRESS } from "@nenos/client";
-import { getNames } from "./db.ts";
+import { getNames, getOpenRemovals } from "./db.ts";
 import { min } from "./money.ts";
 
 export const NONE = address("11111111111111111111111111111111");
 const MINT = address(process.env.NENOS_MINT ?? "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU");
-const rpc = createSolanaRpc(process.env.SOLANA_RPC_URL ?? "http://127.0.0.1:8899");
+export const rpc = createSolanaRpc(process.env.SOLANA_RPC_URL ?? "http://127.0.0.1:8899");
 const read = { commitment: "confirmed" } as const;
 
 export interface Seat {
-  id: number; parent: number | null; holder: string | null; holderSeq: number; limit: bigint; spent: bigint; signMax: bigint;
+  id: number; parent: number | null; holder: string | null; holderSeq: number; limit: bigint;
+  /** Loaded this month by this seat and all below, fees included. Some of it may still be on the cards. */
+  spent: bigint; signMax: bigint;
   canManage: boolean; active: boolean;
+  /** Their removal has started, so they may no longer load, approve or manage. */
+  leaving: boolean;
   /** Every seat from here up to seat 0 is open. */
   open: boolean;
   /** Seat ids from this one up to seat 0. */
@@ -40,10 +44,11 @@ export const getCompany = cache(async (orgText: string): Promise<Company | null>
   const month = now.getUTCFullYear() * 12 + now.getUTCMonth() + 1;
   const { company, titles, people } = getNames(org);
   const code = company?.code ?? org.slice(0, 4).toUpperCase();
+  const leaving = new Set(getOpenRemovals(org).map((r) => `${r.seat}.${r.seq}`));
   const seats = seatPages.flat().map(({ data: s }): Seat => ({
     id: s.seatId, parent: s.seatId === 0 ? null : s.parent, holder: s.holder === NONE ? null : s.holder, holderSeq: s.holderSeq,
     limit: s.limit, spent: s.month === month ? s.spent : 0n, signMax: s.signMax, canManage: s.canManage, active: s.active,
-    open: true, path: [], left: 0n,
+    leaving: s.holder !== NONE && leaving.has(`${s.seatId}.${s.holderSeq}`), open: true, path: [], left: 0n,
     title: titles.get(s.seatId) ?? `Seat ${s.seatId}`,
     person: s.holder === NONE ? null : people.get(`${s.seatId}.${s.holderSeq}`) ?? short(s.holder),
     badge: `${code}-${String(s.seatId).padStart(4, "0")}.${s.holderSeq}`,
@@ -69,7 +74,12 @@ export const short = (key: string) => `${key.slice(0, 4)}…${key.slice(-4)}`;
 /** The wallet holds an open managing seat strictly above this one. The owner uses the owner tool instead. */
 export const isAbove = (company: Company, wallet: string, seatId: number) =>
   company.seats[seatId].path.slice(1).some((id) => manages(company.seats[id], wallet));
-export const manages = (seat: Seat, wallet: string) => seat.holder === wallet && seat.canManage && seat.open;
+export const manages = (seat: Seat, wallet: string) => seat.holder === wallet && seat.canManage && seat.open && !seat.leaving;
+/** The nearest open managing seat above that may sign for this total. The card service decides again before anything is signed. */
+export const approverOf = (company: Company, seatId: number, total: bigint) => {
+  const path = company.seats[seatId].path.map((id) => company.seats[id]);
+  return path.find((s, i) => i > 0 && s.holder && s.canManage && !s.leaving && path.slice(i).every((up) => total <= up.signMax));
+};
 export const belongs = (company: Company, wallet: string) => company.owner === wallet || company.seats.some((s) => s.holder === wallet);
 
 /** Organisations where this wallet is the owner or sits in a seat. */

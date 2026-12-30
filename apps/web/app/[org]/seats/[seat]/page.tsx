@@ -3,9 +3,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Bar, Limits } from "../../../../components/bars.tsx";
 import { Person } from "../../../../components/person.tsx";
+import { Unfinished } from "../../../../components/unfinished.tsx";
 import { Purchases } from "../../../../components/purchases.tsx";
 import { SeatTools } from "../../../../components/seat-tools.tsx";
 import { Shell } from "../../../../components/shell.tsx";
+import { openRemovals } from "../../../../lib/removal.ts";
 import { isAbove, limitsOf, manages, type Seat } from "../../../../lib/company.ts";
 import { dollars, toUnits } from "../../../../lib/money.ts";
 import { getCard } from "../../../../lib/service.ts";
@@ -40,9 +42,10 @@ export default async function SeatPage({ params }: { params: Promise<{ org: stri
         <p><Person name={seat.person} seat={seat.id} /> <span className="badge">{seat.badge}</span></p>
         {(above || (manages(seat, wallet) && seat.holder === wallet)) && (
           <SeatTools org={org} wallet={wallet} above={above} below={allBelow}
-            seat={{ id: seat.id, title: seat.title, limit: plain(seat.limit), signMax: plain(seat.signMax), canManage: seat.canManage, active: seat.active, empty: !seat.holder, open: seat.open }} />
+            seat={{ id: seat.id, title: seat.title, limit: plain(seat.limit), signMax: plain(seat.signMax), canManage: seat.canManage, active: seat.active, empty: !seat.holder, open: seat.open, seq: seat.holderSeq, person: seat.person }} />
         )}
       </div>
+      <Unfinished org={org} removals={openRemovals(company, wallet).filter((r) => r.seat === seat.id)} />
       {closed && <p className="notice">{closed.id === seat.id ? "This branch is closed." : `${closed.title} is closed.`} Nobody here can load until someone above it reopens it.</p>}
 
       <div className="split">
@@ -62,12 +65,12 @@ export default async function SeatPage({ params }: { params: Promise<{ org: stri
             <h2>Terms</h2>
             <dl className="price">
               <dt>Monthly limit</dt><dd>{dollars(seat.limit)}</dd>
-              <dt>Spent this month</dt><dd>{dollars(seat.spent)}</dd>
+              <dt>Loaded this month, with fees</dt><dd>{dollars(seat.spent)}</dd>
               <dt>Largest single load</dt><dd>{dollars(seat.signMax)}</dd>
               <dt>May add seats</dt><dd>{seat.canManage ? "Yes" : "No"}</dd>
               {view?.card && <><dt>On the card</dt><dd>{view.card.balance === null ? "Not known" : dollars(toUnits(view.card.balance) ?? 0n)}{view.card.frozen && ", frozen"}</dd></>}
             </dl>
-            <p className="muted">The limit and what was spent belong to the seat. They stay when the person changes.</p>
+            <p className="muted">The limit and what was loaded belong to the seat. They stay when the person changes.</p>
           </section>
           {below.length > 0 && (
             <section className="panel">

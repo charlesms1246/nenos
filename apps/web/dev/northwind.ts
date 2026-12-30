@@ -32,9 +32,9 @@ const CARDS: [number, "standard" | "online", string, [string, string, string?][]
 ];
 const units = (dollars: number) => BigInt(dollars) * 1_000_000n;
 
-export async function startNorthwind() {
+export async function startNorthwind(options: { shift?: number; fast?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "nenos-northwind-"));
-  const local = await startLocal({ quiet: true });
+  const local = await startLocal({ quiet: true, ...options });
   const stop = async () => { await local.stop(); rmSync(dir, { recursive: true, force: true }); };
   try {
     const database = process.env.NENOS_WEB_DB = join(dir, "web.db");
@@ -71,7 +71,7 @@ export async function startNorthwind() {
     await local.fund(org, { usdc: "1600" });
 
     db.saveCompany(org, "Northwind", "NWND");
-    SEATS.forEach((s, i) => { db.saveTitle(org, i, s.title); if (s.person) db.savePerson(org, i, 1, s.person); });
+    SEATS.forEach((s, i) => { db.saveTitle(org, i, s.title); if (s.person) db.savePerson(org, i, 1, s.person, holder(i).address); });
 
     // From here on everything goes through the card service, as it does for a real person.
     const call = async (token: string | null, method: string, path: string, body?: object) => {

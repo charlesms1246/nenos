@@ -1,11 +1,12 @@
 "use client";
 import { useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { startChange, submitChange, type Change } from "../app/actions.ts";
 import { typedDollars } from "../lib/money.ts";
 import { signTransaction, walletError } from "../lib/wallet.ts";
 
-interface Tools { org: string; wallet: string; seat: { id: number; title: string; limit: string; signMax: string; canManage: boolean; active: boolean; empty: boolean; open: boolean }; below: number }
+interface Tools { org: string; wallet: string; seat: { id: number; title: string; limit: string; signMax: string; canManage: boolean; active: boolean; empty: boolean; open: boolean; seq: number; person: string | null }; below: number }
 
 /** A dialog whose form becomes one change, signed by the person's wallet. */
 function ChangeDialog({ org, wallet, opener, title, children, submit, read }: {
@@ -82,6 +83,7 @@ export function SeatTools({ org, wallet, seat, below, above }: Tools & { above: 
           <p className="muted">Check the address with them by phone or in person. Whoever holds this wallet can load up to this seat's limits.</p>
         </ChangeDialog>
       )}
+      {above && !seat.empty && <Link className="button" href={`/${org}/seats/${seat.id}/remove/${seat.seq}`}>Remove {seat.person}</Link>}
       {above && (
         <ChangeDialog {...shared} opener="Change limits" title={`Change limits for ${seat.title}`} submit="Sign and save"
           read={(form) => {
@@ -109,7 +111,7 @@ export function SeatTools({ org, wallet, seat, below, above }: Tools & { above: 
           submit={seat.active ? "Sign and close" : "Sign and reopen"} read={() => ({ change: { kind: "setTerms", seat: seat.id, active: !seat.active } })}>
           <p>{seat.active
             ? `This stops loads for ${below === 0 ? "this seat" : `this seat and ${below} below it`}. Money already on cards can still be spent until each card is frozen.`
-            : "Loads can start again. Limits and what was spent this month are unchanged."}</p>
+            : "Loads can start again. Limits and what was loaded this month are unchanged."}</p>
         </ChangeDialog>
       )}
     </div>

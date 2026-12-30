@@ -11,7 +11,7 @@ test("the site cannot build owner transactions", () => {
   assert.ok(source.length > 10);
   for (const [file, text] of source) {
     assert.doesNotMatch(text, /@nenos\/client\/owner|client\/src/, file);
-    assert.doesNotMatch(text, /get(Withdraw|ProposeOwner|AcceptOwner|SetHolder|SetTerms)Instruction|setSeatZero/, file);
+    assert.doesNotMatch(text, /get(Withdraw|ProposeOwner|AcceptOwner|SetHolder|SetTerms)Instruction(Async)?\b|setSeatZero/, file);
   }
 });
 

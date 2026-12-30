@@ -5,10 +5,10 @@ import { CardSecrets, FreezeButton } from "../../../components/card-tools.tsx";
 import { LoadCard, Watch } from "../../../components/load.tsx";
 import { Purchases } from "../../../components/purchases.tsx";
 import { Mark, Shell } from "../../../components/shell.tsx";
-import { limitsOf } from "../../../lib/company.ts";
-import { getRequests } from "../../../lib/db.ts";
+import { approverOf, limitsOf, type Company } from "../../../lib/company.ts";
+import { getRequests, WAIT, type LoadRow } from "../../../lib/db.ts";
 import { dollars, toUnits } from "../../../lib/money.ts";
-import { getCard, getLoad, type LoadState } from "../../../lib/service.ts";
+import { getCard, getLoad, type Load, type LoadState } from "../../../lib/service.ts";
 import { getViewer } from "../../../lib/viewer.ts";
 
 export const metadata: Metadata = { title: "My card" };
@@ -18,6 +18,13 @@ const STATES: Record<LoadState, string> = {
   owed: "failed, we owe the company this amount", returned: "failed, returned to the vault", dropped: "not made",
 };
 const MOVING: LoadState[] = ["sent", "landed", "switching", "owed"];
+
+function stateOf(company: Company, r: LoadRow & { load: Load | null }) {
+  if (!r.needs_approval) return STATES[r.load!.state];
+  if (r.declined_by) return `declined by ${r.declined_by}`;
+  if (r.created_at < Date.now() - WAIT) return "not answered in two days";
+  return `waiting for ${approverOf(company, r.seat, toUnits(r.total) ?? 0n)?.person ?? "a manager above"}`;
+}
 
 export default async function MyCard({ params, searchParams }: { params: Promise<{ org: string }>; searchParams: Promise<{ seat?: string }> }) {
   const { org } = await params;
@@ -29,7 +36,7 @@ export default async function MyCard({ params, searchParams }: { params: Promise
   const view = await getCard(org, seat.id).catch(() => null);
   const card = view?.card ?? null;
   const rows = await Promise.all(getRequests(org, seat.id, seat.holderSeq).map(async (r) => ({ ...r, load: await getLoad(r.id).catch(() => null) })));
-  const shown = rows.filter((r) => r.load?.state !== "quoted" && r.load?.state !== "dropped" && (r.load || r.approver !== null));
+  const shown = rows.filter((r) => r.needs_approval || (r.load && r.load.state !== "quoted" && r.load.state !== "dropped"));
   const limits = limitsOf(company, seat);
 
   return (
@@ -45,7 +52,8 @@ export default async function MyCard({ params, searchParams }: { params: Promise
       <div className="split card-page">
         <div className="stack">
           {card?.switchingOn && <p className="notice">Your card is switching on. This can take a few minutes. You can load it again after that.</p>}
-          {view && seat.open && !card?.switchingOn && !card?.frozen && (
+          {seat.leaving && <p className="notice">You are being removed from this seat, so you cannot load.</p>}
+          {view && seat.open && !seat.leaving && !card?.switchingOn && !card?.frozen && (
             <section className="panel">
               <h2>{card ? "Load the card" : "Order your virtual card"}</h2>
               <LoadCard org={org} seat={seat.id} wallet={wallet} limits={limits} order={!card} />
@@ -74,7 +82,7 @@ export default async function MyCard({ params, searchParams }: { params: Promise
               <h2>Your loads</h2>
               <ul className="below">
                 {shown.map((r) => (
-                  <li key={r.id}><span>{r.load ? STATES[r.load.state] : `waiting for ${company.seats[r.approver!]?.person ?? "a manager"}`}</span><span className="num">{dollars(toUnits(r.on_card) ?? 0n)}</span></li>
+                  <li key={r.id}><span>{stateOf(company, r)}</span><span className="num">{dollars(toUnits(r.on_card) ?? 0n)}</span></li>
                 ))}
               </ul>
             </section>

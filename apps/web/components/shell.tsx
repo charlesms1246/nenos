@@ -8,8 +8,10 @@ export const Mark = () => (
   </svg>
 );
 
-export function Shell({ org, name, here, person, card, children }: {
-  org?: string; name?: string; here?: "company" | "card"; person?: string; card?: boolean; children: React.ReactNode;
+export function Shell({ org, name, here, person, card, approvals = null, children }: {
+  org?: string; name?: string; here?: "company" | "card" | "approvals"; person?: string; card?: boolean;
+  /** How many wait for this person, or null for someone who approves nothing. */
+  approvals?: number | null; children: React.ReactNode;
 }) {
   return (
     <>
@@ -20,6 +22,7 @@ export function Shell({ org, name, here, person, card, children }: {
           <nav aria-label="Main">
             <Link href={`/${org}`} aria-current={here === "company" ? "page" : undefined}>Company</Link>
             {card && <Link href={`/${org}/card`} aria-current={here === "card" ? "page" : undefined}>My card</Link>}
+            {approvals !== null && <Link href={`/${org}/approvals`} aria-current={here === "approvals" ? "page" : undefined}>Approvals{approvals > 0 && <span className="count">{approvals}</span>}</Link>}
           </nav>
         )}
         <span className="test">Test money</span>
