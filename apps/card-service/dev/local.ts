@@ -11,19 +11,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
-  AccountRole, address, appendTransactionMessageInstructions, compileTransaction, createKeyPairSignerFromBytes,
+  address, appendTransactionMessageInstructions, compileTransaction, createKeyPairSignerFromBytes,
   createKeyPairSignerFromPrivateKeyBytes, createSolanaRpc, createTransactionMessage, getAddressEncoder,
   getBase64EncodedWireTransaction, getProgramDerivedAddress, getSignatureFromTransaction, partiallySignTransaction,
   setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash, type Address, type Instruction,
 } from "@solana/kit";
-import { findUsdcAccount, NENOS_PROGRAM_ADDRESS } from "@nenos/client";
+import { NENOS_PROGRAM_ADDRESS } from "@nenos/client";
 import { getInitConfigInstructionAsync } from "@nenos/client/owner";
 import { startFakeVibed } from "../../../tests/fake-vibed/server.mjs";
-import { toBase } from "../src/money.ts";
+import { giveMoney, TOKEN } from "./test-money.ts";
 
-const TOKEN = address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
-const ATA = address("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
-const SYSTEM = address("11111111111111111111111111111111");
 const LOADER = address("BPFLoaderUpgradeab1e11111111111111111111111");
 
 export async function startLocal({ quiet = false, shift = 0, fast = false } = {}) {
@@ -99,23 +96,7 @@ export async function startLocal({ quiet = false, shift = 0, fast = false } = {}
       throw new Error("not finalized");
     };
     const fund = async (wallet: Address, { usdc = "0", sol = "0" }) => {
-      const account = await findUsdcAccount(wallet, mint);
-      const number = (tag: number[], amount: bigint) => {
-        const data = new Uint8Array(tag.length + 8);
-        data.set(tag);
-        new DataView(data.buffer).setBigUint64(tag.length, amount, true);
-        return data;
-      };
-      const instructions: Instruction[] = [];
-      // SOL has 9 decimals and toBase counts in 6.
-      if (toBase(sol) > 0n) instructions.push({ programAddress: SYSTEM, data: number([2, 0, 0, 0], toBase(sol) * 1000n), accounts: [
-        { address: bank.address, role: AccountRole.WRITABLE_SIGNER }, { address: wallet, role: AccountRole.WRITABLE } ] });
-      if (toBase(usdc) > 0n) instructions.push(
-        { programAddress: ATA, data: new Uint8Array([1]), accounts: [
-          { address: bank.address, role: AccountRole.WRITABLE_SIGNER }, { address: account, role: AccountRole.WRITABLE }, { address: wallet, role: AccountRole.READONLY },
-          { address: mint, role: AccountRole.READONLY }, { address: SYSTEM, role: AccountRole.READONLY }, { address: TOKEN, role: AccountRole.READONLY } ] },
-        { programAddress: TOKEN, data: number([7], toBase(usdc)), accounts: [
-          { address: mint, role: AccountRole.WRITABLE }, { address: account, role: AccountRole.WRITABLE }, { address: bank.address, role: AccountRole.READONLY_SIGNER } ] });
+      const instructions = await giveMoney(bank, mint, wallet, { usdc, sol });
       assert.ok(instructions.length, "nothing to send");
       await send(instructions);
     };

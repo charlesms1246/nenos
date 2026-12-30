@@ -44,6 +44,25 @@ importers:
         specifier: ^7.1.2
         version: 7.1.2
 
+  apps/demo:
+    dependencies:
+      '@nenos/card-service':
+        specifier: workspace:*
+        version: link:../card-service
+      '@nenos/client':
+        specifier: workspace:*
+        version: link:../../packages/client
+      '@solana/kit':
+        specifier: ^8.6.0
+        version: 8.7.0(typescript@7.1.2)
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+
   apps/owner-tool:
     dependencies:
       '@nenos/client':

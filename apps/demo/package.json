@@ -1,0 +1,23 @@
+{
+  "name": "@nenos/demo",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./world": "./src/world.ts"
+  },
+  "scripts": {
+    "start": "node --env-file=.env.local src/main.ts",
+    "check": "tsc",
+    "test": "node --test 'test/*.test.ts'",
+    "test:live": "node --test test/world.live.ts"
+  },
+  "dependencies": {
+    "@nenos/card-service": "workspace:*",
+    "@nenos/client": "workspace:*",
+    "@solana/kit": "^8.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}
