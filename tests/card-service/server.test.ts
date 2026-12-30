@@ -106,7 +106,7 @@ test("a card that arrives while its holder's removal is starting is frozen by th
   await c.loads.sweep();
   const [row] = c.store.cards({ seat: 2 });
   // The removal had listed the cards just before this one was written down.
-  c.store.startRemoval(c.org, 2, 1, []);
+  c.store.startRemoval(c.org, 2, 1, c.member.address, []);
   for (let i = 0; i < 2; i++) await c.loads.sweep();
   assert.equal((await c.vibed.card(row!.id)).frozen, true);
 });

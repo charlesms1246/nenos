@@ -76,7 +76,7 @@ export class Store {
         holder text not null, type text not null, frozen_by text, left integer not null default 0
       ) strict;
       create table if not exists removal (
-        org text not null, seat integer not null, holder_seq integer not null, primary key (org, seat, holder_seq)
+        org text not null, seat integer not null, holder_seq integer not null, holder text not null, primary key (org, seat, holder_seq)
       ) strict;
       create table if not exists liability (
         request_id text primary key references request (id), amount integer not null, reason text not null, at integer not null,
@@ -202,14 +202,20 @@ export class Store {
   }
 
   /** After this, no load is co-signed for the person in that seat, and the given cards can never be unfrozen. */
-  startRemoval(org: string, seat: number, holderSeq: number, cardIds: string[]) {
+  startRemoval(org: string, seat: number, holderSeq: number, holder: string, cardIds: string[]) {
     this.#atomically(() => {
-      this.#db.prepare("insert or ignore into removal values (?, ?, ?)").run(org, seat, holderSeq);
+      this.#db.prepare("insert or ignore into removal values (?, ?, ?, ?)").run(org, seat, holderSeq, holder);
       for (const id of cardIds) {
         // Forgets an older freeze, so that this one is checked with Vibed again.
         this.#db.prepare("update card set left = 1, frozen_by = null where id = ? and left = 0").run(id);
       }
     });
+  }
+
+  /** The last person who was taken out of this seat, or is being taken out. */
+  lastLeaver(org: string, seat: number): { holder: string; holderSeq: number } | null {
+    const r = this.#db.prepare("select holder, holder_seq from removal where org = ? and seat = ? order by holder_seq desc limit 1").get(org, seat);
+    return r ? { holder: r.holder as string, holderSeq: r.holder_seq as number } : null;
   }
 
   removing(org: string, seat: number, holderSeq: number): boolean {

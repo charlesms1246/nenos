@@ -43,7 +43,7 @@ export class Access {
     const refuse = () => new Refused("This confirmation is wrong or too old. Try again.", 401);
     const text = message.slice(0, -65);
     const [seal, given] = [Buffer.from(this.#seal(text, purpose)), Buffer.from(message.slice(-64))];
-    if (seal.length !== given.length || !timingSafeEqual(seal, given) || signature.length !== 64) throw refuse();
+    if (message.at(-65) !== "-" || seal.length !== given.length || !timingSafeEqual(seal, given) || signature.length !== 64) throw refuse();
     // We wrote every line, so they can be read back.
     const wallet = /^Wallet: (.+)$/m.exec(text)![1] as Address;
     const until = Date.parse(/^Valid until: (.+)$/m.exec(text)![1]!);

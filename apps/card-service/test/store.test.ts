@@ -48,7 +48,7 @@ test("starting a removal marks every card of that person, in any seat", () => {
   s.addCard({ ...card, id: "c1", seat: 3, holder: "alice" });
   s.addCard({ ...card, id: "c2", seat: 9, holder: "alice" });
   s.addCard({ ...card, id: "c3", seat: 4, holder: "bob" });
-  s.startRemoval("o", 3, 1, ["c1", "c2"]);
+  s.startRemoval("o", 3, 1, "alice", ["c1", "c2"]);
   assert.deepEqual(s.cards({ org: "o" }).map((c) => c.left), [true, true, false]);
   assert.equal(s.removing("o", 3, 1), true);
   assert.equal(s.removing("o", 3, 2), false);

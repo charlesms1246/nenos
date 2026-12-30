@@ -210,3 +210,29 @@ test("the ID check follows the seat, not the person", async () => {
   await change(c.owner, owner, { kind: "setTerms", org: c.org, seat: 1, active: false });
   assert.equal((await confirmed(c.manager, await login(c.manager), 1, "identity")).holds, false);
 });
+
+test("after the seat is empty, the leaver's cards in other seats are still listed, and an earlier leaver's are not", async () => {
+  const old = await c.card();
+  const owner = await login(c.owner);
+  await confirmed(c.owner, owner, 2, "removal");
+  await c.place(2, c.stranger.address); // the second person, who also has a card in seat 1
+  await c.place(1, c.stranger.address);
+  const other = (await c.fake.control("/cards", { balance_usd: 0 })).id;
+  c.store.addCard({ id: other, org: c.org, seat: 1, holderSeq: 2, holder: c.stranger.address, type: "standard", frozenBy: null, left: false });
+  await confirmed(c.owner, owner, 2, "removal");
+  await change(c.owner, owner, { kind: "setHolder", org: c.org, seat: 2, holder: null });
+  const r = await call(owner, "GET", `/orgs/${c.org}/seats/2/removal`);
+  assert.equal(r.holder, c.stranger.address);
+  assert.deepEqual(r.cards.map((x: any) => [x.id, x.frozen]), [[other, true]]);
+  assert.notEqual(old, other);
+});
+
+test("an unfreeze that takes effect late does not leave a leaver's card working", async () => {
+  const card = await c.card();
+  await confirmed(c.manager, await login(c.manager), 2, "removal");
+  await c.vibed.setFrozen(card, false); // our unfreeze, arriving after the removal
+  await c.pass(301);
+  await c.loads.sweep();
+  await c.loads.sweep();
+  assert.equal((await c.vibed.card(card)).frozen, true);
+});

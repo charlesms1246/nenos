@@ -58,6 +58,8 @@ export class Loads {
   #now: () => number;
   #sweeping = false;
   #busy = new Map<string, Promise<unknown>>();
+  /** Leavers' cards to look at once more, and when. */
+  #again = new Map<string, number>();
   #quotes: Quota;
 
   constructor(deps: Deps) {
@@ -242,15 +244,16 @@ export class Loads {
   async #findLeavers() {
     for (const card of this.#d.store.cards({})) {
       if (card.left) continue;
+      const leave = () => this.#d.store.startRemoval(card.org, card.seat, card.holderSeq, card.holder, [card.id]);
       if (this.#d.store.removing(card.org, card.seat, card.holderSeq)) {
-        this.#d.store.markLeaver(card.id);
+        leave();
         continue;
       }
       try {
         const [seat] = await this.#d.chain.seatPath(card.org as Address, card.seat);
         // This cannot be undone, and a node that is behind may show an earlier holder. The number only grows.
         const left = seat!.holderSeq > card.holderSeq || (seat!.holderSeq === card.holderSeq && seat!.holder === EMPTY);
-        if (left) this.#d.store.markLeaver(card.id);
+        if (left) leave();
       } catch (e) {
         this.#d.page(`cannot check who holds this card: ${(e as Error).message}`, card.id);
       }
@@ -266,8 +269,18 @@ export class Loads {
     return mine;
   }
 
+  isBusy = (cardId: string) => this.#busy.has(cardId);
+
   /** Tries again until it works. Until then the card is shown as still usable. */
   async freezeLeavers(): Promise<void> {
+    for (const [id, at] of this.#again) {
+      if (at > this.#now()) continue;
+      // An unfreeze that timed out on our side may have taken effect late.
+      const frozen = await this.#d.vibed.card(id).then((c) => c.frozen, () => null);
+      if (frozen === null) continue;
+      this.#again.delete(id);
+      if (!frozen) this.#d.store.setFrozenBy(id, null);
+    }
     for (const id of this.#d.store.leaversToFreeze()) {
       try {
         await this.exclusive(id, async () => {
@@ -276,6 +289,7 @@ export class Loads {
             if (!(await this.#d.vibed.card(id)).frozen) throw e;
           });
           this.#d.store.setFrozenBy(id, "removal");
+          this.#again.set(id, this.#now() + 5 * MINUTE);
         });
       } catch (e) {
         this.#d.page(`a leaver's card is still usable: ${(e as Error).message}`, id);

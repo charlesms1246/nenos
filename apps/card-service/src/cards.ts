@@ -50,6 +50,8 @@ export class Cards {
     const now = () => this.#store.cards({ id })[0]!;
     const above = isAbove(s);
 
+    // Only someone above may wait in line, so nobody can hold up a freeze from above.
+    if (!above && this.#d.loads.isBusy(id)) throw new Refused("This card is being changed. Try again in a moment.");
     const usable = await this.#d.loads.exclusive(id, async () => {
       if (now().left) throw new Refused("This person is being removed.");
       if (!frozen && now().frozenBy === "above" && !above) throw new Refused("Someone above you froze this card. Ask them to unfreeze it.", 403);
@@ -99,32 +101,31 @@ export class Cards {
     for (const card of this.#store.cards({ org, holder })) {
       if (card.seat === seat || isAbove(await standing(this.#d, org, card.seat, wallet))) mine.push(card.id);
     }
-    this.#store.startRemoval(org, seat, holderSeq, mine);
+    this.#store.startRemoval(org, seat, holderSeq, holder, mine);
     await this.#d.loads.freezeLeavers();
     return this.removal(org, seat, wallet);
   }
 
-  /** Every card of the person being removed. "frozen: false" on a card means that it still works. */
+  /** The last person removed from this seat, with all their cards. "frozen: false" on a card means that it still works. */
   async removal(org: Address, seat: number, wallet: Address) {
     const s = await standing(this.#d, org, seat, wallet);
     if (!isAbove(s)) throw new Refused(NOT_YOURS, 403);
-    // Once the seat is empty, the person is the one who last had a card here.
-    const holders = new Set(this.#store.cards({ org, seat }).filter((c) => c.left).map((c) => c.holder));
-    if (this.#store.removing(org, seat, s.path[0]!.holderSeq)) holders.add(s.path[0]!.holder);
-    const rows = [...holders].flatMap((holder) => this.#store.cards({ org, holder }));
+    const leaver = this.#store.lastLeaver(org, seat);
+    if (!leaver) return { holder: null, holderSeq: null, cards: [] };
     const cards = [];
-    for (const row of rows) {
-      const reach = row.seat === seat || isAbove(await standing(this.#d, org, row.seat, wallet));
-      if (!reach) {
+    for (const row of this.#store.cards({ org, holder: leaver.holder })) {
+      if (row.seat !== seat && !isAbove(await standing(this.#d, org, row.seat, wallet))) {
         cards.push({ id: row.id, seat: row.seat, outOfReach: true });
         continue;
       }
+      // They may have been placed again since, with a new card.
+      if (!row.left) continue;
       const card = await this.#vibed.card(row.id).catch(() => null);
       cards.push({
         id: row.id, seat: row.seat, outOfReach: false, last4: card?.last4 ?? null, frozen: card?.frozen === true,
         balance: card?.balance == null ? null : fromBase(card.balance),
       });
     }
-    return { cards };
+    return { ...leaver, cards };
   }
 }
