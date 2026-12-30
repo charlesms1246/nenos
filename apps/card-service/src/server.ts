@@ -14,7 +14,7 @@ import { readWebhook } from "./webhook.ts";
 const MAX_BODY = 64 * 1024;
 const WORDS = {
   reveal: "show the card details", codes: "show the payment codes", walletLink: "add the card to a phone",
-  removal: "remove the person in this seat",
+  removal: "remove the person in this seat", identity: "show someone that you hold this seat",
 };
 type Action = keyof typeof WORDS;
 
@@ -197,7 +197,9 @@ export function createService(d: {
           const a = action(path[4]);
           const signer = await access.confirm(String(body.message), bytes(body.signature, "The signature"), purpose(a));
           if (signer !== me) throw new Refused("This confirmation belongs to another wallet.", 401);
-          return a === "removal" ? cards.remove(org, seat, me) : cards.secret(a, org, seat, me);
+          if (a === "removal") return cards.remove(org, seat, me);
+          if (a === "identity") return cards.identity(org, seat, me);
+          return cards.secret(a, org, seat, me);
         }
       }
     }

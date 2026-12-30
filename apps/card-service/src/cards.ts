@@ -78,6 +78,13 @@ export class Cards {
     return this.#vibed[what](row.id);
   }
 
+  /** Confirms that this wallet holds a working seat now. Says nothing about who the person is. */
+  async identity(org: Address, seat: number, wallet: Address) {
+    const s = await standing(this.#d, org, seat, wallet);
+    const { holderSeq } = s.path[0]!;
+    return { holds: s.self && s.path.every((p) => p.active) && !this.#store.removing(org, seat, holderSeq), holderSeq };
+  }
+
   /**
    * Stops loads for the person in the seat and freezes their cards, before the seat is emptied on chain.
    * Only cards in seats that the remover is above. Placing a wallet needs no consent, so otherwise anyone

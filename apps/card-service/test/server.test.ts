@@ -199,3 +199,14 @@ test("seating someone's wallet and removing it does not touch their real card", 
 test("a webhook needs the right signature", async () => {
   assert.equal((await call(null, "POST", "/webhooks/vibed", { id: "e", type: "payment.completed" })).status, 401);
 });
+
+test("the ID check follows the seat, not the person", async () => {
+  const [owner, member] = [await login(c.owner), await login(c.member)];
+  assert.deepEqual(await confirmed(c.member, member, 2, "identity"), { status: 200, holds: true, holderSeq: 1 });
+  await confirmed(c.owner, owner, 2, "removal");
+  assert.equal((await confirmed(c.member, member, 2, "identity")).holds, false);
+  assert.equal((await confirmed(c.stranger, await login(c.stranger), 2, "identity")).holds, false);
+  assert.equal((await confirmed(c.manager, await login(c.manager), 1, "identity")).holds, true);
+  await change(c.owner, owner, { kind: "setTerms", org: c.org, seat: 1, active: false });
+  assert.equal((await confirmed(c.manager, await login(c.manager), 1, "identity")).holds, false);
+});
