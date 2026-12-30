@@ -4,7 +4,8 @@ export type RequestState =
   | "quoted"      // Vibed payment exists, nothing signed by us
   | "sent"        // we co-signed and saved the transaction; it may or may not have landed
   | "landed"      // finalized on Solana
-  | "completed"   // Vibed loaded the card
+  | "switching"   // Vibed says completed, but this new standard card can still be cancelled and refunded
+  | "completed"   // the money is on a working card
   | "owed"        // money sits with us and must go back to the vault
   | "returned"
   | "dropped";    // never paid, and we will never sign for it
