@@ -3,12 +3,13 @@ import {
   createTransactionMessage, decompileTransactionMessage, fetchEncodedAccount, getBase64EncodedWireTransaction,
   getCompiledTransactionMessageDecoder, getPublicKeyFromAddress, getSignatureFromTransaction, getTransactionDecoder,
   getTransactionEncoder, setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash, verifySignature,
-  type Address, type Blockhash, type Instruction, type Rpc, type Signature, type SolanaRpcApi, type Transaction,
+  type Address, type Base64EncodedBytes, type Blockhash, type Instruction, type Rpc, type Signature, type SolanaRpcApi, type Transaction,
   type TransactionPartialSigner,
 } from "@solana/kit";
 import {
-  decodeLoadRecord, fetchSeatPath, findLoadRecordPda, findUsdcAccount, getCloseLoadInstructionAsync, load, returnLoad,
-  type LoadRecord, type Seat,
+  decodeLoadRecord, fetchMaybeOrg, fetchSeatPath, findLoadRecordPda, findUsdcAccount, getCloseLoadInstructionAsync, getLoadRecordDecoder, load,
+  LOAD_RECORD_DISCRIMINATOR, NENOS_PROGRAM_ADDRESS, returnLoad,
+  type LoadRecord, type Org, type Seat,
 } from "@nenos/client";
 
 // Phantom may add this program's read-only checks to a transaction it signs.
@@ -19,8 +20,11 @@ export interface Lifetime { blockhash: Blockhash; lastValidBlockHeight: bigint }
 
 /** What the service needs from Solana. Every read is at `finalized`. */
 export interface Chain {
+  org(org: Address): Promise<Org | null>;
   seatPath(org: Address, seat: number): Promise<Seat[]>;
   record(payAddress: Address): Promise<LoadRecord | null>;
+  /** Every load record that is still open, for all organisations. */
+  records(): Promise<LoadRecord[]>;
   lifetime(): Promise<Lifetime>;
   send(tx: Uint8Array): Promise<void>;
   /** "landed": the load record exists. "dead": it does not, and the transaction can never land. */
@@ -35,10 +39,21 @@ export function rpcChain(rpc: Rpc<SolanaRpcApi>, mint: Address): Chain {
     return fetchEncodedAccount(rpc, pda, { commitment, minContextSlot });
   };
   return {
+    async org(at) {
+      const account = await fetchMaybeOrg(rpc, at, { commitment });
+      return account.exists ? account.data : null;
+    },
     seatPath: (org, seat) => fetchSeatPath(rpc, org, seat),
     async record(payAddress) {
       const account = await recordAt(payAddress);
       return account.exists ? decodeLoadRecord(account).data : null;
+    },
+    async records() {
+      const found = await rpc.getProgramAccounts(NENOS_PROGRAM_ADDRESS, {
+        commitment, encoding: "base64",
+        filters: [{ memcmp: { offset: 0n, encoding: "base64", bytes: Buffer.from(LOAD_RECORD_DISCRIMINATOR).toString("base64") as Base64EncodedBytes } }],
+      }).send();
+      return found.map((f) => getLoadRecordDecoder().decode(Buffer.from(f.account.data[0], "base64")));
     },
     async lifetime() {
       return (await rpc.getLatestBlockhash({ commitment }).send()).value;
@@ -46,7 +61,7 @@ export function rpcChain(rpc: Rpc<SolanaRpcApi>, mint: Address): Chain {
     async send(tx) {
       const decoded = getTransactionDecoder().decode(tx);
       assertIsSendableTransaction(decoded);
-      await rpc.sendTransaction(getBase64EncodedWireTransaction(decoded), { encoding: "base64", maxRetries: 0n }).send();
+      await rpc.sendTransaction(getBase64EncodedWireTransaction(decoded), { encoding: "base64" }).send();
     },
     async outcome(payAddress, lastValidHeight) {
       // Height first, record second and no older than it: a record missing after the
@@ -82,6 +97,10 @@ function computeLimit(units: number): Instruction {
 
 const encode = (tx: Transaction) => new Uint8Array(getTransactionEncoder().encode(tx));
 
+/** An unsigned transaction that we pay for. */
+export const buildTx = (service: Address, lifetime: Lifetime, instructions: Instruction[]) =>
+  encode(compile(service, lifetime, instructions));
+
 /** The unsigned load, for the human's wallet to sign first. */
 export async function buildLoad(input: {
   service: Address; human: Address; org: Address; mint: Address; payAddress: Address;
@@ -93,7 +112,7 @@ export async function buildLoad(input: {
     payAddress: input.payAddress, path: input.path, amount: input.amount, holderSeq: input.holderSeq,
     signerIndex: input.signerIndex,
   });
-  return encode(compile(input.service, input.lifetime, [computeLimit(200_000), instruction]));
+  return buildTx(input.service, input.lifetime, [computeLimit(200_000), instruction]);
 }
 
 function open(tx: Uint8Array) {
@@ -108,7 +127,7 @@ const shape = (i: Instruction) =>
   JSON.stringify([i.programAddress, (i.accounts ?? []).map((a) => [a.address, a.role]), Buffer.from(i.data ?? []).toString("hex")]);
 
 /**
- * Co-signs a load only if the wallet returned exactly what we built. The one change allowed is
+ * Co-signs only if the wallet returned exactly what we built. The one change allowed is
  * added Lighthouse checks that do not touch our own account.
  */
 export async function coSign(built: Uint8Array, returned: Uint8Array, human: Address, service: TransactionPartialSigner) {

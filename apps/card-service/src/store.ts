@@ -82,7 +82,6 @@ export class Store {
         request_id text primary key references request (id), amount integer not null, reason text not null, at integer not null,
         cleared_at integer
       ) strict;
-      create table if not exists seen_event (id text primary key, at integer not null) strict;
     `);
   }
 
@@ -145,13 +144,13 @@ export class Store {
     });
   }
 
-  owed(org?: string): { requestId: string; org: string; amount: bigint; reason: string }[] {
+  owed(org?: string): { requestId: string; org: string; seat: number; amount: bigint; reason: string }[] {
     const q = this.#db.prepare(
-      `select l.request_id, r.org, l.amount, l.reason from liability l join request r on r.id = l.request_id
+      `select l.request_id, r.org, r.seat, l.amount, l.reason from liability l join request r on r.id = l.request_id
        where l.cleared_at is null and (?1 is null or r.org = ?1)`,
     );
     q.setReadBigInts(true);
-    return (q.all(org ?? null) as any[]).map((r) => ({ requestId: r.request_id, org: r.org, amount: r.amount, reason: r.reason }));
+    return (q.all(org ?? null) as any[]).map((r) => ({ requestId: r.request_id, org: r.org, seat: Number(r.seat), amount: r.amount, reason: r.reason }));
   }
 
   /** Card orders Vibed refused since a moment. Too many make Vibed pause that card type for everyone. */
@@ -202,21 +201,19 @@ export class Store {
     this.#db.prepare("update card set frozen_by = ? where id = ?").run(by, cardId);
   }
 
-  /** After this, no load is co-signed for the person in that seat and none of their cards can be unfrozen. */
-  startRemoval(org: string, seat: number, holderSeq: number, holder: string) {
+  /** After this, no load is co-signed for the person in that seat, and the given cards can never be unfrozen. */
+  startRemoval(org: string, seat: number, holderSeq: number, cardIds: string[]) {
     this.#atomically(() => {
       this.#db.prepare("insert or ignore into removal values (?, ?, ?)").run(org, seat, holderSeq);
-      this.#db.prepare("update card set left = 1 where org = ? and holder = ?").run(org, holder);
+      for (const id of cardIds) {
+        // Forgets an older freeze, so that this one is checked with Vibed again.
+        this.#db.prepare("update card set left = 1, frozen_by = null where id = ? and left = 0").run(id);
+      }
     });
   }
 
   removing(org: string, seat: number, holderSeq: number): boolean {
     return this.#db.prepare("select 1 from removal where org = ? and seat = ? and holder_seq = ?").get(org, seat, holderSeq) !== undefined;
-  }
-
-  /** True the first time an event id is seen. */
-  firstSight(eventId: string, now: number): boolean {
-    return this.#db.prepare("insert or ignore into seen_event values (?, ?)").run(eventId, now).changes === 1;
   }
 
   #atomically<T>(fn: () => T): T {

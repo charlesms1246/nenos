@@ -1,0 +1,199 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import type { AddressInfo } from "node:net";
+import { afterEach, beforeEach, test } from "node:test";
+import { createSignableMessage, type KeyPairSigner } from "@solana/kit";
+import { Access } from "../src/access.ts";
+import { Cards } from "../src/cards.ts";
+import { Changes } from "../src/changes.ts";
+import { toBase } from "../src/money.ts";
+import { createService } from "../src/server.ts";
+import { company, tap, type Company } from "./support.ts";
+
+let c: Company;
+let base: string;
+let close: () => void;
+let log: string[];
+
+beforeEach(async () => {
+  c = await company();
+  log = [];
+  const { store, chain, vibed, loads, service: signer, mint, now } = c;
+  const server = createService({
+    access: new Access("Nenos", now), loads, cards: new Cards({ store, vibed, chain, loads }),
+    changes: new Changes({ store, chain, signer, mint, now }), store, chain, webhookSecret: "hook", log: (l) => log.push(l),
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  close = () => { server.close(); server.closeAllConnections(); };
+});
+afterEach(async () => { close(); await c.fake.close(); });
+
+async function call(token: string | null, method: string, path: string, body?: object) {
+  const res = await fetch(base + path, {
+    method, headers: token ? { authorization: `Bearer ${token}` } : {}, body: body && JSON.stringify(body),
+  });
+  return { status: res.status, ...(await res.json()) } as any;
+}
+async function signed(who: KeyPairSigner, message: string) {
+  const [s] = await who.signMessages([createSignableMessage(message)]);
+  return { message, signature: Buffer.from(s![who.address]!).toString("base64") };
+}
+async function login(who: KeyPairSigner): Promise<string> {
+  const { message } = await call(null, "POST", "/signin/challenge", { wallet: who.address });
+  return (await call(null, "POST", "/signin", await signed(who, message))).token;
+}
+async function confirmed(who: KeyPairSigner, token: string, seat: number, action: string) {
+  const { message } = await call(token, "POST", `/orgs/${c.org}/seats/${seat}/confirm`, { action });
+  return call(token, "POST", `/orgs/${c.org}/seats/${seat}/${action}`, await signed(who, message));
+}
+async function change(who: KeyPairSigner, token: string, body: object) {
+  const p = await call(token, "POST", "/changes", body);
+  if (p.error) return p;
+  const tx = Buffer.from(await c.sign(new Uint8Array(Buffer.from(p.tx, "base64")), who)).toString("base64");
+  return { ...(await call(token, "POST", `/changes/${p.id}/submit`, { tx })), org: p.org };
+}
+
+test("sign-in works once, only for the wallet that was asked", async () => {
+  const { message } = await call(null, "POST", "/signin/challenge", { wallet: c.member.address });
+  assert.equal((await call(null, "POST", "/signin", await signed(c.stranger, message))).status, 401);
+  assert.equal((await call(null, "POST", "/signin", await signed(c.member, message))).status, 401, "a failed try uses it up");
+  const token = await login(c.member);
+  assert.equal((await call(token, "GET", "/session")).wallet, c.member.address);
+  assert.equal((await call("nonsense", "GET", "/session")).status, 401);
+  await call(token, "DELETE", "/session");
+  assert.equal((await call(token, "GET", "/session")).status, 401);
+});
+
+test("a session ends after 12 hours", async () => {
+  const token = await login(c.member);
+  await c.pass(12 * 3600 + 1);
+  assert.equal((await call(token, "GET", "/session")).status, 401);
+});
+
+test("a load over HTTP", async () => {
+  await c.card();
+  const token = await login(c.member);
+  const id = randomUUID();
+  const p = await call(token, "POST", "/loads", { id, org: c.org, seat: 2, onCard: "100" });
+  assert.deepEqual([p.status, p.total, p.price], ["sign", "104", { onCard: "100", cardPrice: "0", vibedFee: "3", ourFee: "1" }]);
+  const tx = Buffer.from(await c.sign(new Uint8Array(Buffer.from(p.tx, "base64")), c.member)).toString("base64");
+  assert.equal((await call(token, "POST", `/loads/${id}/submit`, { tx })).state, "sent");
+  assert.equal((await call(await login(c.manager), "GET", `/loads/${id}`)).state, "sent");
+  assert.equal((await call(await login(c.stranger), "GET", `/loads/${id}`)).status, 404);
+});
+
+test("bad input is refused with a readable sentence", async () => {
+  const token = await login(c.member);
+  const good = { id: randomUUID(), org: c.org, seat: 2, onCard: "100" };
+  for (const bad of [{ onCard: 100 }, { onCard: "1e3" }, { onCard: "-5" }, { onCard: "1.005" }, { seat: "x" }, { seat: -1 }, { org: "x" }, { id: "1" }, { newCard: { type: "gold" } }]) {
+    const r = await call(token, "POST", "/loads", { ...good, ...bad });
+    assert.equal(r.status, 400, JSON.stringify(bad));
+    assert.match(r.error, /missing or wrong/);
+  }
+  assert.equal((await call(token, "POST", "/loads", { ...good, seat: 99 })).status, 404);
+  assert.equal((await call(token, "GET", "/nothing")).status, 404);
+  assert.deepEqual(log, []);
+});
+
+test("only the person in the seat sees card details, each time with a new signature", async () => {
+  await c.card();
+  const [member, manager] = [await login(c.member), await login(c.manager)];
+  const shown = await confirmed(c.member, member, 2, "reveal");
+  assert.ok(shown.number && shown.cvv);
+  assert.equal((await confirmed(c.manager, manager, 2, "reveal")).status, 403);
+  // A signature for one action does not work for another, for another session, or twice.
+  const ask = () => call(member, "POST", `/orgs/${c.org}/seats/2/confirm`, { action: "codes" });
+  const codes = await signed(c.member, (await ask()).message);
+  assert.equal((await call(member, "POST", `/orgs/${c.org}/seats/2/reveal`, codes)).status, 401);
+  const again = await signed(c.member, (await ask()).message);
+  assert.equal((await call(manager, "POST", `/orgs/${c.org}/seats/2/codes`, again)).status, 401);
+  const once = await signed(c.member, (await ask()).message);
+  assert.ok((await call(member, "POST", `/orgs/${c.org}/seats/2/codes`, once)).codes);
+  assert.equal((await call(member, "POST", `/orgs/${c.org}/seats/2/codes`, once)).status, 401);
+  assert.deepEqual(log, []);
+});
+
+test("a freeze from above cannot be undone from below", async () => {
+  await c.card();
+  const [member, manager, stranger] = [await login(c.member), await login(c.manager), await login(c.stranger)];
+  const at = `/orgs/${c.org}/seats/2`;
+  assert.equal((await call(stranger, "POST", `${at}/freeze`)).status, 403);
+  assert.equal((await call(stranger, "GET", `${at}/card`)).status, 403);
+  assert.equal((await call(member, "POST", `${at}/freeze`)).frozen, true);
+  assert.equal((await call(member, "POST", `${at}/unfreeze`)).frozen, false);
+  await call(manager, "POST", `${at}/freeze`);
+  await call(member, "POST", `${at}/freeze`);
+  assert.equal((await call(member, "POST", `${at}/unfreeze`)).status, 403);
+  assert.equal((await call(member, "GET", `${at}/card`)).card.frozenBy, "above");
+  assert.equal((await call(manager, "POST", `${at}/unfreeze`)).frozen, false);
+});
+
+test("the tree is built and changed over HTTP", async () => {
+  const owner = await login(c.owner);
+  const terms = { limit: "500", signMax: "100" };
+  const made = await change(c.owner, owner, { kind: "createOrg", ...terms, holder: c.manager.address });
+  assert.ok(made.signature, made.error);
+  const org = made.org;
+  const manager = await login(c.manager);
+  for (const parent of [0, 1]) {
+    const r = await change(c.manager, manager, { kind: "createSeat", org, parent, ...terms, canManage: true });
+    assert.ok(r.signature, r.error);
+  }
+  assert.ok((await change(c.manager, manager, { kind: "setHolder", org, seat: 1, holder: c.member.address })).signature);
+  const member = await login(c.member);
+  assert.ok((await change(c.member, member, { kind: "setTerms", org, seat: 2, limit: "50" })).signature);
+  assert.ok((await change(c.manager, manager, { kind: "moveSeat", org, seat: 2, newParent: 0 })).signature);
+  const [seat] = await c.chain.seatPath(org, 2);
+  assert.deepEqual([seat!.parent, seat!.limit, seat!.signMax], [0, toBase("50"), toBase("100")]);
+
+  const refused = [
+    [member, { kind: "setTerms", org, seat: 2, limit: "50" }, 403], // moved away from this person
+    [member, { kind: "setHolder", org, seat: 1, holder: null }, 403], // their own seat
+    [owner, { kind: "setHolder", org, seat: 0, holder: null }, 403],
+    [owner, { kind: "setHolder", org, seat: 1, holder: c.service.address }, 400],
+    [owner, { kind: "moveSeat", org, seat: 1, newParent: 1 }, 409],
+    [owner, { kind: "withdraw", org, amount: "1" }, 400],
+  ] as const;
+  for (const [token, body, status] of refused) assert.equal((await call(token, "POST", "/changes", body)).status, status, JSON.stringify(body));
+});
+
+test("removing a person freezes their card and leaves the team alone", async () => {
+  const card = await c.card();
+  const manager = await login(c.manager);
+  assert.equal((await confirmed(c.member, await login(c.member), 2, "removal")).status, 403);
+  const { cards } = await confirmed(c.manager, manager, 2, "removal");
+  assert.deepEqual(cards.map((x: any) => [x.id, x.frozen]), [[card, true]]);
+  assert.equal((await call(manager, "POST", `/orgs/${c.org}/seats/2/unfreeze`)).status, 404);
+  assert.ok((await change(c.manager, manager, { kind: "setHolder", org: c.org, seat: 2, holder: null })).signature);
+  assert.equal((await call(manager, "GET", `/orgs/${c.org}/seats/2/removal`)).cards.length, 1);
+});
+
+test("a manager who is being removed has no power left, and their team still loads", async () => {
+  await c.card();
+  const [owner, manager] = [await login(c.owner), await login(c.manager)];
+  await confirmed(c.owner, owner, 1, "removal");
+  assert.equal((await call(manager, "POST", `/orgs/${c.org}/seats/2/freeze`)).status, 403);
+  assert.equal((await confirmed(c.manager, manager, 2, "removal")).status, 403);
+  assert.equal((await call(manager, "POST", "/changes", { kind: "setHolder", org: c.org, seat: 2, holder: null })).status, 403);
+  assert.ok((await change(c.owner, owner, { kind: "setHolder", org: c.org, seat: 1, holder: null })).signature);
+  assert.equal((await tap(c, randomUUID(), "100")).state, "sent");
+});
+
+test("seating someone's wallet and removing it does not touch their real card", async () => {
+  const card = await c.card(); // the member's, in seat 2 under the manager
+  const owner = await login(c.owner);
+  // Seat 3 belongs to a second branch, whose head is the stranger.
+  await change(c.owner, owner, { kind: "createSeat", org: c.org, parent: 0, limit: "10", signMax: "10", canManage: true });
+  await change(c.owner, owner, { kind: "createSeat", org: c.org, parent: 3, limit: "10", signMax: "10", canManage: false });
+  await change(c.owner, owner, { kind: "setHolder", org: c.org, seat: 3, holder: c.stranger.address });
+  const stranger = await login(c.stranger);
+  assert.ok((await change(c.stranger, stranger, { kind: "setHolder", org: c.org, seat: 4, holder: c.member.address })).signature);
+  assert.deepEqual((await confirmed(c.stranger, stranger, 4, "removal")).cards, [{ id: card, seat: 2, outOfReach: true }]);
+  assert.equal((await c.vibed.card(card)).frozen, false);
+  assert.equal((await tap(c, randomUUID(), "50")).state, "sent");
+});
+
+test("a webhook needs the right signature", async () => {
+  assert.equal((await call(null, "POST", "/webhooks/vibed", { id: "e", type: "payment.completed" })).status, 401);
+});

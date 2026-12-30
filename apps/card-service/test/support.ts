@@ -11,7 +11,7 @@ import {
 import { FailedTransactionMetadata, LiteSVM } from "litesvm";
 import {
   createSeat, findConfigPda, findLoadRecordPda, findOrgPda, findSeatPda, findUsdcAccount, getConfigEncoder,
-  getCreateOrgInstructionAsync, getLoadRecordDecoder, getSeatDecoder, NENOS_PROGRAM_ADDRESS, setHolder, type Seat,
+  getCreateOrgInstructionAsync, getLoadRecordDecoder, getOrgDecoder, getSeatDecoder, NENOS_PROGRAM_ADDRESS, setHolder, type Seat,
 } from "@nenos/client";
 import { startFakeVibed } from "../../../tests/fake-vibed/server.mjs";
 import type { Chain } from "../src/chain.ts";
@@ -84,18 +84,23 @@ export async function company() {
 
   // ---- the chain, with switches for things going wrong
   const net = { lose: false, dead: false, sent: 0 };
-  const seat = async (id: number): Promise<Seat> => getSeatDecoder().decode(read(await findSeatPda(org, id))!);
+  const seat = async (id: number, of = org): Promise<Seat> => getSeatDecoder().decode(read(await findSeatPda(of, id))!);
   const record = async (payAddress: Address) => {
     const data = read((await findLoadRecordPda({ payAddress }))[0]);
     return data ? getLoadRecordDecoder().decode(data) : null;
   };
   const chain: Chain = {
-    async seatPath(_org, id) {
-      const path = [await seat(id)];
-      while (path.at(-1)!.seatId !== 0) path.push(await seat(path.at(-1)!.parent));
+    async org(at) { const data = read(at); return data ? getOrgDecoder().decode(data) : null; },
+    async seatPath(of, id) {
+      const path = [await seat(id, of)];
+      while (path.at(-1)!.seatId !== 0) path.push(await seat(path.at(-1)!.parent, of));
       return path;
     },
     record,
+    async records() {
+      const seen = await Promise.all(store.requestsIn("quoted", "sent", "landed", "switching", "completed", "owed", "returned", "dropped").map((r) => record(r.payAddress as Address)));
+      return seen.filter((r) => r !== null);
+    },
     lifetime: async () => { svm.expireBlockhash(); return { blockhash: svm.latestBlockhash() as never, lastValidBlockHeight: 100n }; },
     async send(tx) {
       net.sent++;

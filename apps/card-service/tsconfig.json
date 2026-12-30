@@ -1,5 +1,5 @@
 {
   "extends": "../../packages/client/tsconfig.json",
   "compilerOptions": { "allowJs": true, "checkJs": false },
-  "include": ["src", "test"]
+  "include": ["src", "test", "dev"]
 }

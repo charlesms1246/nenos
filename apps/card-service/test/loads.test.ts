@@ -241,7 +241,7 @@ test("removal beats a load that is waiting for its signature", async () => {
   await c.card();
   const { tx } = await prepare("r1");
   const signed = await c.sign(tx, c.member);
-  c.store.startRemoval(c.org, 2, 1, c.member.address);
+  c.store.startRemoval(c.org, 2, 1, []);
   await assert.rejects(c.loads.submit("r1", c.member.address, signed), /being removed/);
   await assert.rejects(prepare("r2"), /being removed|no card/);
   assert.equal(await vault(), "3000");
@@ -249,7 +249,7 @@ test("removal beats a load that is waiting for its signature", async () => {
 
 test("a manager who is being removed cannot approve", async () => {
   await c.card();
-  c.store.startRemoval(c.org, 1, 1, c.manager.address);
+  c.store.startRemoval(c.org, 1, 1, []);
   await assert.rejects(prepare("r1", "300", c.manager), /being removed/);
 });
 
@@ -267,7 +267,7 @@ test("a replaced person's quote is dead, and money already on its way lands on a
 
 test("a leaver's card that will not freeze is tried again until it does", async () => {
   const card = await c.card();
-  c.store.startRemoval(c.org, 2, 1, c.member.address);
+  c.store.startRemoval(c.org, 2, 1, [card]);
   await c.fake.control("/fault", { method: "POST", path: "/freeze$", status: 409, code: "CARD_NOT_ACTIVE", times: 1 });
   await c.loads.sweep();
   assert.match(c.pages.join(), /still usable/);

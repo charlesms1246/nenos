@@ -6,8 +6,11 @@
     "node": ">=22.18"
   },
   "scripts": {
+    "start": "node --env-file=.env.local src/main.ts",
     "test": "node --test 'test/*.test.ts'",
-    "check": "tsc"
+    "check": "tsc",
+    "local": "node dev/local.ts",
+    "test:live": "node --test dev/live.test.ts"
   },
   "dependencies": {
     "@nenos/client": "workspace:*",
