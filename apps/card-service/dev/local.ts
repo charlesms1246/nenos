@@ -31,14 +31,18 @@ export async function startLocal({ quiet = false, shift = 0, fast = false } = {}
   // `shift` moves every port, so that two of these can run side by side.
   const [RPC_PORT, VIBED_PORT, SERVICE_PORT, FUND_PORT] = [8899 + shift, 4010 + shift, 4020 + shift, 4030 + shift];
   const own = 19910 + shift;
-  if (await fetch(`http://127.0.0.1:${RPC_PORT}`).then(() => true, () => false)) throw new Error(`port ${RPC_PORT} is in use`);
+  for (const port of [RPC_PORT, VIBED_PORT, SERVICE_PORT, FUND_PORT]) {
+    if (await fetch(`http://127.0.0.1:${port}`).then(() => true, () => false)) throw new Error(`port ${port} is in use`);
+  }
   const dir = mkdtempSync(join(tmpdir(), "nenos-local-"));
   const running: ChildProcess[] = [];
   const closers: (() => unknown)[] = [];
+  // Even when this process ends early, nothing may be left holding a port.
+  process.once("exit", () => running.forEach((child) => child.kill()));
   const stop = async () => {
     for (const close of closers) await close();
     for (const child of running) {
-      if (child.exitCode !== null) continue;
+      if (child.exitCode !== null || child.signalCode !== null) continue;
       const gone = new Promise((done) => child.once("exit", done));
       child.kill();
       await gone;
@@ -124,21 +128,28 @@ export async function startLocal({ quiet = false, shift = 0, fast = false } = {}
     closers.push(() => fake.close());
     await fake.control("/settings", { webhook_url: `http://127.0.0.1:${SERVICE_PORT}/webhooks/vibed` });
 
-    const card = spawn(process.execPath, [new URL("../src/main.ts", import.meta.url).pathname], {
-      stdio: ["ignore", quiet ? "pipe" : "inherit", "inherit"],
-      env: {
-        PATH: process.env.PATH, VIBED_BASE_URL: fake.url, VIBED_API_KEY: "vbd_test_local", VIBED_WEBHOOK_SECRET: "whsec_fake", PARTNER_FEE_BPS: "100",
-        SOLANA_RPC_URL: url, USDC_MINT: mint, SIGNER_KEY_FILE: service.file, DATABASE_FILE: join(dir, "cards.db"), SITE_NAME: "Nenos (test money)", PORT: `${SERVICE_PORT}`,
-      },
-    });
-    running.push(card);
-    let log = "";
-    card.stdout?.on("data", (d) => (log += d));
+    const settings: Record<string, string> = {
+      PATH: process.env.PATH!, VIBED_BASE_URL: fake.url, VIBED_API_KEY: "vbd_test_local", VIBED_WEBHOOK_SECRET: "whsec_fake", PARTNER_FEE_BPS: "100",
+      SOLANA_RPC_URL: url, USDC_MINT: mint, SIGNER_KEY_FILE: service.file, DATABASE_FILE: join(dir, "cards.db"), SITE_NAME: "Nenos (test money)", PORT: `${SERVICE_PORT}`,
+    };
     const api = `http://127.0.0.1:${SERVICE_PORT}`;
-    for (let i = 0; !(await fetch(`${api}/session`).then(() => true, () => false)); i++) {
-      if (card.exitCode !== null || i > 80) throw new Error("the card service did not start");
-      await sleep(250);
-    }
+    let log = "";
+    let card: ChildProcess;
+    const startCards = async () => {
+      card = spawn(process.execPath, [new URL("../src/main.ts", import.meta.url).pathname], { stdio: ["ignore", quiet ? "pipe" : "inherit", "inherit"], env: settings });
+      running.push(card);
+      card.stdout?.on("data", (d) => (log += d));
+      for (let i = 0; !(await fetch(`${api}/session`).then(() => true, () => false)); i++) {
+        if (card.exitCode !== null || i > 80) throw new Error("the card service did not start");
+        await sleep(250);
+      }
+    };
+    const stopCards = async () => {
+      const gone = new Promise((done) => card.once("exit", done));
+      card.kill();
+      await gone;
+    };
+    await startCards();
 
     const door = createServer(async (req, res) => {
       try {
@@ -152,7 +163,7 @@ export async function startLocal({ quiet = false, shift = 0, fast = false } = {}
     });
     await new Promise<void>((done) => door.listen(FUND_PORT, "127.0.0.1", done));
     closers.push(() => door.close());
-    return { api, rpc: url, mint, fund, fundUrl: `http://127.0.0.1:${FUND_PORT}/fund`, fake, stop, log: () => log };
+    return { api, rpc: url, mint, fund, fundUrl: `http://127.0.0.1:${FUND_PORT}/fund`, fake, stop, log: () => log, settings, keyFile, startCards, stopCards, adminKey: join(dir, "bank.json") };
   } catch (e) {
     await stop();
     throw e;

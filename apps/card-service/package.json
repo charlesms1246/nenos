@@ -14,7 +14,8 @@
     "test": "node --test 'test/*.test.ts'",
     "check": "tsc",
     "local": "node dev/local.ts",
-    "test:live": "node --test dev/live.test.ts"
+    "test:live": "node --test 'dev/*.test.ts'",
+    "incident": "node --env-file=.env.local src/incident.ts"
   },
   "dependencies": {
     "@nenos/client": "workspace:*",
