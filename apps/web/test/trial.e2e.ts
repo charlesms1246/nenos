@@ -29,6 +29,15 @@ async function visit(width: number): Promise<Page> {
   assert.ok(await page.getByText("a stand-in for Vibed").isVisible());
   await shoot("trial-company");
 
+  // A link opened in another tab has no keys, and says so.
+  const tab = await page.context().newPage();
+  await tab.goto(page.url());
+  await tab.getByText("only that tab has the test keys").waitFor();
+  await tab.close();
+  // Going home does not lose the company.
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Go on with your test company" }).click();
+
   await bar.getByRole("button", { name: "Open Maya's seat" }).click();
   await page.getByRole("link", { name: "Remove Maya Lindqvist" }).click();
   await page.getByRole("button", { name: "Sign and stop their loads" }).click();
@@ -59,7 +68,18 @@ async function visit(width: number): Promise<Page> {
   await page.getByLabel("confirmed this whole address").check();
   await page.getByRole("button", { name: "Sign and place" }).click();
   await page.locator(".badge", { hasText: "NWND-0001.2" }).waitFor(CHANGE);
-  await bar.getByText("That was it.").waitFor();
+
+  // More than Sam may sign for goes to the new manager.
+  await bar.getByRole("button", { name: "Open Sam's card as Sam" }).click();
+  await page.getByLabel("Amount to put on the card").fill("100");
+  await page.getByRole("button", { name: "See the full price" }).click();
+  await page.getByText("It was sent to Leo Marchetti (Sales lead).").waitFor();
+  await bar.getByRole("button", { name: "Open the request as Leo" }).click();
+  await page.getByRole("heading", { name: "Approvals" }).waitFor(); // the page before has a price button too
+  await page.getByRole("button", { name: "See the full price" }).click();
+  await page.getByRole("button", { name: "Sign and load" }).click();
+  await bar.getByText("That was it").waitFor();
+  await shoot("trial-end");
   return page;
 }
 
@@ -99,4 +119,12 @@ test("when no company is ready, a visitor is told so and may keep asking", { tim
     await answered;
     await page.getByText("The next test company is being made. Try again in a minute.").waitFor();
   }
+});
+
+test("a browser that cannot sign says so before anything is pressed", { timeout: 60_000 }, async () => {
+  const page = await on.visitor();
+  await page.addInitScript(() => { (crypto.subtle as any).generateKey = () => Promise.reject(new DOMException("Unrecognized name.", "NotSupportedError")); });
+  await page.goto(on.site);
+  await page.getByText("This browser cannot sign for the made-up people.").waitFor();
+  assert.ok(await page.getByRole("button", { name: "Try it with test money" }).isDisabled());
 });

@@ -133,6 +133,23 @@ describe("screens", { concurrency: true }, () => {
     assert.equal(other.status(), 403);
   });
 
+  test("a purchase at a gift-card seller is marked, and counted only for those above", { timeout: 60_000 }, async () => {
+    const card = (await on.north.local.fake.control("/state")).cards.find((c: { transactions: { description: string }[] }) => c.transactions.some((t) => t.description === "Hetzner Online"));
+    const bought = await fetch(`${on.north.local.fake.url}/sandbox/cards/${card.id}/transactions`, {
+      method: "POST", headers: { authorization: "Bearer vbd_test_local", "content-type": "application/json" }, body: JSON.stringify({ merchant: "BITREFILL*8841", amount_usd: "20" }),
+    });
+    assert.equal(bought.status, 200);
+    const [ines, tomasz, sam] = await Promise.all(["Ines", "Tomasz", "Sam"].map(on.openAs));
+    await ines.getByRole("heading", { name: "1 purchase at gift-card sellers" }).waitFor();
+    await on.shoot(ines, "gift-cards");
+    await ines.getByRole("link", { name: "Tomasz Zielinski, Backend engineer" }).click();
+    await ines.getByRole("row", { name: /BITREFILL/ }).getByText("Known gift-card seller").waitFor();
+    for (const page of [tomasz, sam]) {
+      await page.waitForLoadState("networkidle");
+      assert.equal(await page.getByText("gift-card sellers").count(), 0);
+    }
+  });
+
   test("without DEMO_URL there is no trial and no wallet inside the page", { timeout: 60_000 }, async () => {
     const page = await on.visitor();
     const scripts: Promise<string>[] = [];

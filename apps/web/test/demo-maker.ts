@@ -15,5 +15,5 @@ export async function startDemo(local: Awaited<ReturnType<typeof startLocal>>, c
   await pool.fill();
   const server = createDemo(pool, "test-token", () => {});
   await new Promise<void>((done) => server.listen(port, "127.0.0.1", done));
-  return { keys, env: { DEMO_URL: `http://127.0.0.1:${port}`, DEMO_TOKEN: "test-token", VIBED_STANDIN: "1", SOLANA_CLUSTER: "devnet" }, stop: () => server.close() };
+  return { keys, env: { DEMO_URL: `http://127.0.0.1:${port}`, DEMO_TOKEN: "test-token", SOLANA_CLUSTER: "devnet" }, stop: () => server.close() };
 }

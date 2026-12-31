@@ -133,3 +133,5 @@ export interface Demo { org: string; manager: string; next: string; loaded: stri
 export const saveDemo = (d: Demo) => db().prepare("insert into demo values (?, ?, ?, ?, ?)").run(d.org, Date.now(), d.manager, d.next, d.loaded);
 export const getDemo = (org: string) => db().prepare("select org, manager, next, loaded from demo where org = ?").get(org) as Demo | undefined;
 export const countDemos = () => (db().prepare("select count(*) as n from demo where taken_at > ?").get(Date.now() - 86_400_000) as { n: number }).n;
+/** Somebody in a made-up company, and not a real person with a wallet of their own. */
+export const isDemoWallet = (wallet: string) => !!db().prepare("select 1 from demo where next = ?1 union select 1 from person join demo using (org) where wallet = ?1 limit 1").get(wallet);

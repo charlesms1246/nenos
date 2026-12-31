@@ -86,7 +86,7 @@ try {
   rmSync(secrets, { recursive: true, force: true }); // both have read their key by now
   await start("website", ["node_modules/next/dist/bin/next", "start", "-H", process.env.HOST ?? "0.0.0.0", "-p", port], {
     SOLANA_RPC_URL: chain.SOLANA_RPC_URL, NENOS_MINT: chain.USDC_MINT, SOLANA_CLUSTER: "devnet", CARD_SERVICE_URL: cards, DEMO_URL: demo, DEMO_TOKEN,
-    NENOS_WEB_DB: join(data, "web.db"), TRUSTED_PROXIES: process.env.TRUSTED_PROXIES ?? "1", ...(!real && { VIBED_STANDIN: "1" }),
+    NENOS_WEB_DB: join(data, "web.db"), TRUSTED_PROXIES: process.env.TRUSTED_PROXIES ?? "1", ...(real && { VIBED_SANDBOX: "1" }),
   }, `http://127.0.0.1:${port}/`, file("apps/web"));
 } catch (e) {
   console.error((e as Error).message);

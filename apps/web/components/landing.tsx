@@ -6,7 +6,7 @@ import { TryIt } from "./try-it.tsx";
 const row = (depth: number, title: string, name: string | null, id: number, loaded: number, limit: number, note: string) => ({ depth, title, name, id, loaded: BigInt(loaded), limit: BigInt(limit), note });
 const ROWS = [
   row(0, "Finance lead", "Priya Nair", 0, 639, 1560, "approves in the meantime"),
-  row(1, "Sales lead", null, 1, 369, 600, "Maya was removed. The budget stays"),
+  row(1, "Sales lead", null, 1, 369, 600, "the budget stays with the seat"),
   row(2, "Sales rep", "Sam Okoye", 2, 110, 312, "just loaded $50"),
 ];
 
@@ -17,10 +17,11 @@ export function Landing() {
       <div className="landing">
         <div className="pitch">
           <h1>Fire a manager. The team keeps working.</h1>
-          <p>A budget belongs to the seat, not to the person in it. Everyone gets a virtual card, and Solana checks every limit above a seat before a dollar leaves the company vault.</p>
+          <p>A budget belongs to the seat, not to the person in it. Everyone gets a virtual card, and Solana checks every limit above a seat before a dollar leaves the company's account.</p>
           <TryIt />
         </div>
-        <section className="panel tree still" aria-label="Example">
+        <section className="panel tree still" aria-labelledby="example">
+          <header><h2 id="example">After Maya was removed</h2><p className="legend">An example</p></header>
           <ul>
             {ROWS.map((r) => (
               <li key={r.id} style={{ "--depth": r.depth } as React.CSSProperties}>

@@ -41,8 +41,16 @@ try {
   await press("Fill in Leo Marchetti");
   await page.getByLabel("confirmed this whole address").check();
   await press("Sign and place");
-  await bar.getByText("That was it.").waitFor();
+  await bar.getByRole("button", { name: "Open Sam's card as Sam" }).click();
   done("Leo placed");
+  await page.getByLabel("Amount to put on the card").fill("100");
+  await press("See the full price");
+  await bar.getByRole("button", { name: "Open the request as Leo" }).click();
+  await page.getByRole("heading", { name: "Approvals" }).waitFor(); // the page before has a price button too
+  await press("See the full price");
+  await press("Sign and load");
+  await bar.getByText("That was it").waitFor();
+  done("Sam's $100 approved by Leo");
 } catch (error) {
   console.error((error as Error).message, "\n", (await page.locator("main").innerText().catch(() => "")).slice(0, 1500));
   process.exitCode = 1;

@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import type { Purchase } from "./csv.ts";
 
@@ -52,7 +53,8 @@ export interface Card {
 }
 export type { Purchase };
 export type CardView = { card: null } | { card: Card; purchases: { stale: boolean; rows: Purchase[] } };
-export const getCard = (org: string, seat: number) => callService<CardView>("GET", `/orgs/${org}/seats/${seat}/card`);
+/** One page may need a card in several places. */
+export const getCard = cache((org: string, seat: number) => callService<CardView>("GET", `/orgs/${org}/seats/${seat}/card`));
 
 /** What someone who was in this seat before bought, for those above it. */
 export const getPast = async (org: string, seat: number, seq: number) => (await callService<{ cards: PastCard[] }>("GET", `/orgs/${org}/seats/${seat}/card/${seq}`)).cards;

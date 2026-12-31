@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { signOut } from "../app/actions.ts";
 import { clearDemo, readDemo } from "../lib/demo-store.ts";
@@ -9,31 +9,41 @@ import type { DemoCompany, DemoPerson } from "../lib/demo.ts";
 const wallets = () => import("../lib/demo-wallet.ts");
 
 /** The number is where the company stands on the chain. See demoStep. */
-const STEPS: { as: string; go: string; at: string; text: string }[] = [
+const STEPS: { as?: string; go?: string; at?: string; text: string }[] = [
   { as: "Priya", go: "Open Maya's seat", at: "/seats/1", text: "Maya runs sales and was just fired. Remove Maya." },
   { as: "Priya", go: "Check the people", at: "/seats/1/remove/1", text: "Maya's seat is empty. Maya placed Dario, so Dario is already set to “Empty the seat”. You decide." },
   { as: "Sam", go: "Open Sam's card", at: "/card", text: "Sam worked for Maya. Load $50 as Sam: the team keeps working." },
   { as: "Priya", go: "Open the empty seat", at: "/seats/1", text: "Put Leo in Maya's old seat. It keeps its limit and what was loaded this month." },
-  { as: "Priya", go: "See the company", at: "", text: "That was it. Next, load $200 as Sam and see who has to approve it." },
+  { as: "Sam", go: "Open Sam's card", at: "/card", text: "Now ask for $100 as Sam. That is more than Sam may sign for, so it goes to Leo, the new manager." },
+  { as: "Leo", go: "Open the request", at: "/approvals", text: "Sam's request waits for Leo. Look at the full price, then sign it as Leo." },
+  { text: "That was it: a manager left, the team kept working, and the budget never moved. Look around as anyone." },
 ];
 const CARD_ONLY = [2, 3, 5]; // seats without a team open on their own card
 const HIDDEN = "nenos-demo-steps";
 
-export function DemoBar({ wallet, at }: {
+export function DemoBar({ wallet, madeUp, at }: {
   wallet: string | null;
+  /** The signed-in person is one of the made-up ones. */
+  madeUp: boolean;
   /** When the server made this page. It changes with every refresh, which is when the steps can have moved on. */
   at: number;
 }) {
-  const [demo, setDemo] = useState<DemoCompany | null>(null);
+  const [demo, setDemo] = useState<DemoCompany | null | undefined>(undefined);
   const [step, setStep] = useState<number | null>(null);
   const [open, setOpen] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const path = usePathname();
+  const active = useRef<HTMLButtonElement>(null);
+  // On a phone the row of people is wider than the screen.
+  useEffect(() => {
+    const row = active.current?.parentElement;
+    if (row) row.scrollLeft = active.current!.offsetLeft - row.offsetLeft - 60;
+  }, [demo, wallet]);
 
   useEffect(() => {
     const found = readDemo();
-    if (found) void wallets().then((w) => w.registerDemo(found));
+    if (found && wallet) void wallets().then((w) => w.registerDemo(found));
     setDemo(found);
     setOpen(sessionStorage.getItem(HIDDEN) === null);
   }, []);
@@ -44,7 +54,19 @@ export function DemoBar({ wallet, at }: {
     void fetch(`/demo/step?org=${org}`).then((r) => (r.ok ? r.json() : null), () => null).then((answer) => { if (answer && !old) setStep(answer.step); });
     return () => { old = true; };
   }, [org, open, path, at]);
-  if (!demo) return null;
+  // Signed out, the first page offers to go on.
+  if (!wallet || demo === undefined || (!demo && !madeUp)) return null;
+  // Another tab: the browser is signed in, but the keys are only in the tab where the trial began.
+  if (!demo) {
+    return (
+      <section className="demo" aria-label="Test wallet">
+        <div className="inner"><div className="step">
+          <p>You can look around here. To sign as someone, go back to the tab where you started: only that tab has the test keys.</p>
+          <button className="button" onClick={async () => { await signOut(); location.assign("/"); }}>Start again here</button>
+        </div></div>
+      </section>
+    );
+  }
 
   const me = demo.people.find((p) => p.address === wallet);
   const first = (p: DemoPerson) => p.name.split(" ")[0];
@@ -70,23 +92,24 @@ export function DemoBar({ wallet, at }: {
     setOpen(on);
   }
   const now = step === null ? null : STEPS[step];
-  const actor = now && demo.people.find((p) => first(p) === now.as)!;
+  const actor = demo.people.find((p) => first(p) === now?.as);
+  const there = actor === me && now?.at !== undefined && path.startsWith(`/${demo.org}${now.at}`);
 
   return (
     <section className="demo" aria-label="Test wallet">
       <div className="inner">
-        {open && now && actor && (
+        {open && now && (
           <div className="step">
             <p role="status">{now.text}</p>
-            <button className="button" disabled={busy !== ""} onClick={() => go(actor, now.at)}>{actor === me ? now.go : `${now.go} as ${now.as}`}</button>
+            {actor && !there && <button className="button" disabled={busy !== ""} onClick={() => go(actor, now.at)}>{actor === me ? now.go : `${now.go} as ${now.as}`}</button>}
             <button className="link" onClick={() => show(false)}>Close the steps</button>
           </div>
         )}
         <div className="cast">
-          <span><b>Test wallet</b> You are</span>
+          <span><b>Test wallet</b> {me ? `You are ${first(me)}` : "Nobody is signed in"}</span>
           <div className="people-row" role="group" aria-label="Act as">
             {demo.people.map((p) => (
-              <button key={p.address} aria-pressed={p === me} title={p.name} disabled={busy !== ""} onClick={() => go(p)}>{busy === first(p) ? "Signing in" : first(p)}{p.seat === null && <small> new</small>}</button>
+              <button key={p.address} ref={p === me ? active : undefined} aria-pressed={p === me} title={p.name} disabled={busy !== ""} onClick={() => go(p)}>{busy === first(p) ? "Signing in" : first(p)}{p.seat === null && <small> new</small>}</button>
             ))}
           </div>
           <span className="ends">

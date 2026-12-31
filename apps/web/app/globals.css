@@ -157,7 +157,7 @@ select { width: 100%; font: 16px/1.3 var(--font); color: inherit; padding: 9px 1
 .good { color: var(--accent); } .wide { width: 100%; } .facts dd { font-weight: 600; } .door .notice { margin: 0; }
 
 body { min-height: 100dvh; display: flex; flex-direction: column; } main { width: 100%; }
-footer { margin-top: auto; padding: 20px max(32px, calc((100vw - 1360px) / 2 + 32px)); color: var(--muted); font-size: 13px; }
+footer { margin-top: auto; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 24px; padding: 20px max(32px, calc((100vw - 1360px) / 2 + 32px)); color: var(--muted); font-size: 13px; }
 .proof { display: block; font-size: 13px; }
 
 .demo { position: sticky; bottom: 0; z-index: 5; background: var(--text); color: #fff; }
@@ -184,3 +184,6 @@ footer { margin-top: auto; padding: 20px max(32px, calc((100vw - 1360px) / 2 + 3
 
 .past { display: grid; gap: 12px; } .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .tabs a { display: block; padding: 6px 12px; border-radius: 6px; text-decoration: none; color: var(--muted); } .tabs a:hover { color: var(--text); } .tabs a[aria-current] { background: var(--rule); color: var(--text); font-weight: 600; }
+.flag { width: fit-content; margin-top: 4px; padding: 2px 8px; border-radius: 4px; background: var(--notice); color: var(--notice-ink); }
+/* What has the focus must not end up behind the bar. */
+html:has(.demo) { scroll-padding-bottom: 190px; }

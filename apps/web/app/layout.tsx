@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { Hanken_Grotesk } from "next/font/google";
 import { connection } from "next/server";
 import { DemoBar } from "../components/demo-bar.tsx";
+import Link from "next/link";
 import { demoOn } from "../lib/demo.ts";
+import { isDemoWallet } from "../lib/db.ts";
 import { getSession } from "../lib/service.ts";
 import "./globals.css";
 
@@ -18,10 +20,14 @@ export default async function Layout({ children }: { children: React.ReactNode }
     <html lang="en" className={face.variable}>
       <body>
         {children}
-        <footer>{process.env.VIBED_STANDIN === "1"
-          ? "The virtual cards here come from a stand-in for Vibed, not from Vibed itself."
-          : "The virtual cards come from Vibed's sandbox, where a test call settles each payment."}</footer>
-        {demo && <DemoBar wallet={wallet} at={Date.now()} />}
+        <footer>
+          {/* Said only once the site really runs against the sandbox. */}
+          <p>{process.env.VIBED_SANDBOX === "1"
+            ? "The virtual cards come from Vibed's sandbox, where a test call settles each payment."
+            : "The virtual cards here come from a stand-in for Vibed, not from Vibed itself."}</p>
+          <p><Link href="/check">Check an employee ID</Link></p>
+        </footer>
+        {demo && <DemoBar wallet={wallet} madeUp={wallet !== null && isDemoWallet(wallet)} at={Date.now()} />}
       </body>
     </html>
   );

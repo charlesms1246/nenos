@@ -8,7 +8,8 @@ import { Shell } from "../../components/shell.tsx";
 import { Unfinished } from "../../components/unfinished.tsx";
 import { getStranded } from "../../lib/db.ts";
 import { openRemovals } from "../../lib/removal.ts";
-import type { Company, Seat } from "../../lib/company.ts";
+import { atGiftCardSeller } from "../../lib/gift-cards.ts";
+import { isAbove, type Company, type Seat } from "../../lib/company.ts";
 import { dollars, min, toUnits } from "../../lib/money.ts";
 import { getCard, getOwed } from "../../lib/service.ts";
 import { getViewer } from "../../lib/viewer.ts";
@@ -34,6 +35,21 @@ async function getRisk(company: Company) {
   const top = company.seats[0];
   const canLeave = min(company.balance, top.limit > top.spent ? top.limit - top.spent : 0n);
   return { cards, debt, canLeave, total: cards + debt + canLeave };
+}
+
+/** A hint for the people above a seat. Nothing is stopped by it. */
+async function GiftCards({ company, seats }: { company: Company; seats: Seat[] }) {
+  const views = await Promise.all(seats.map(async (seat) => ({ seat, view: await getCard(company.org, seat.id).catch(() => null) })));
+  const found = views.map(({ seat, view }) => ({ seat, count: view?.card ? view.purchases.rows.filter(atGiftCardSeller).length : 0 })).filter((f) => f.count > 0);
+  const total = found.reduce((sum, f) => sum + f.count, 0);
+  if (total === 0) return null;
+  return (
+    <section className="panel">
+      <h2>{total} {total === 1 ? "purchase" : "purchases"} at gift-card sellers</h2>
+      <ul className="below">{found.map(({ seat, count }) => <li key={seat.id}><Link href={`/${company.org}/seats/${seat.id}`}><span>{seat.person}, {seat.title}</span><span className="num">{count}</span></Link></li>)}</ul>
+      <p className="muted">Gift cards can be passed on like cash, so you may want to ask. This is only a notice: we cannot stop such purchases, and sellers with other names are not found.</p>
+    </section>
+  );
 }
 
 /** Every card is asked for its balance, so the rest of the page does not wait for this. */
@@ -99,9 +115,9 @@ export default async function CompanyPage({ params }: { params: Promise<{ org: s
                     <span className="who"><b>{s.title}</b><Person name={s.person} seat={s.id} /></span>
                     <span className="budget">
                       <Bar limit={s.limit} spent={s.spent} scale={scale} closed={!s.open} />
-                      <small>{dollars(s.spent)} loaded of {dollars(s.limit)}{promised > s.limit && `, promised ${dollars(promised)} below`}</small>
+                      <small>{dollars(s.spent)} loaded of {dollars(s.limit)}{promised > s.limit && `. Limits below add up to ${dollars(promised)}`}</small>
                     </span>
-                    <span className="left num">{s.open ? <><b>{dollars(s.left)}</b><small>{cap ? `left, set by ${cap.title}` : "left"}</small></> : <><b>Closed</b><small>no loads</small></>}</span>
+                    <span className="left num">{s.open ? <><b>{dollars(s.left)}</b><small>{cap ? `left, capped by ${cap.title}` : "left"}</small></> : <><b>Closed</b><small>no loads</small></>}</span>
                   </Link>
                 </li>
               );
@@ -119,6 +135,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ org: s
           {seesAll && (
             <Suspense fallback={<section className="panel"><h2>At risk</h2><p className="muted">Reading the balance of every card</p></section>}><Risk company={company} /></Suspense>
           )}
+          <Suspense><GiftCards company={company} seats={company.seats.filter((s) => s.holder && (isOwner || isAbove(company, wallet, s.id)))} /></Suspense>
           {isOwner && (
             <section className="panel">
               <h2>Owner</h2>

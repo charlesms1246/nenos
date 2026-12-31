@@ -25,7 +25,7 @@ const CARDS: [number, "standard" | "online", string, [string, string, string?][]
   [1, "standard", "150", [["Uber Trip", "18.70"], ["Zoom.us", "15.99"], ["LinkedIn Premium", "39.99", "declined"], ["Pret A Manger 0312", "11.45"], ["Trainline London", "38.60"]]],
   [2, "online", "45", [["Uber Trip", "13.85"]]],
   [3, "online", "70", [["Figma", "45.00"]]],
-  [5, "standard", "180", [["Cloudflare", "40.00"], ["Hetzner Online", "41.60"]]],
+  [5, "standard", "180", [["Cloudflare", "40.00"], ["Hetzner Online", "41.60"], ["Bitrefill", "25.00"]]],
 ];
 /** Someone without a seat, to take over from a person who is removed. */
 const SPARE = "Leo Marchetti";

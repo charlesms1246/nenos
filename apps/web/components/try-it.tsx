@@ -1,7 +1,8 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { takeDemo } from "../app/demo/actions.ts";
-import { writeDemo } from "../lib/demo-store.ts";
+import type { DemoCompany } from "../lib/demo.ts";
+import { canRunDemo, readDemo, writeDemo } from "../lib/demo-store.ts";
 
 class Shown extends Error {}
 
@@ -9,12 +10,18 @@ export function TryIt() {
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState("");
   const [error, setError] = useState("");
-  async function start() {
+  const [able, setAble] = useState(true);
+  const [kept, setKept] = useState<DemoCompany | null>(null);
+  useEffect(() => {
+    void canRunDemo().then(setAble);
+    setKept(readDemo());
+  }, []);
+  async function start(old: DemoCompany | null) {
     setBusy(true);
     setStage("Getting your company ready");
     setError("");
     try {
-      const answer = await takeDemo();
+      const answer = old ? { ok: old } : await takeDemo();
       if (answer.error !== undefined) throw new Shown(answer.error);
       const { actAs, registerDemo } = await import("../lib/demo-wallet.ts");
       writeDemo(answer.ok);
@@ -25,14 +32,15 @@ export function TryIt() {
       return location.assign(`/${answer.ok.org}`); // stays busy until the page has changed
     } catch (e) {
       if (!(e instanceof Shown)) console.error(e);
-      setError(e instanceof Shown ? e.message : "This did not start. A current version of Chrome, Edge, Firefox or Safari is needed.");
+      setError(e instanceof Shown ? e.message : "This did not start. Try again in a moment.");
     }
     setBusy(false);
   }
   return (
     <div className="try">
-      <button className="button primary big" disabled={busy} onClick={start}>{busy ? stage : "Try it with test money"}</button>
-      <p className="muted" role="status">{busy ? "This runs on a public Solana test network, so it can take half a minute." : "No wallet and no sign-up. You get a made-up company and play everyone in it."}</p>
+      <button className="button primary big" disabled={busy || !able} onClick={() => start(kept)}>{busy ? stage : kept ? "Go on with your test company" : "Try it with test money"}</button>
+      {kept && !busy && <button className="link" onClick={() => start(null)}>Start again with a new company</button>}
+      {!able ? <p className="bad" role="status">This browser cannot sign for the made-up people. Open this page in a current version of Chrome, Edge, Firefox or Safari.</p> : <p className="muted" role="status">{busy ? "This runs on a public Solana test network, so it can take half a minute." : "No wallet and no sign-up. You get a made-up company and play everyone in it."}</p>}
       {error && <p className="bad" role="alert">{error}</p>}
     </div>
   );

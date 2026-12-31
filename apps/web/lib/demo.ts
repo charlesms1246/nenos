@@ -1,7 +1,8 @@
 import "server-only";
+import { toUnits } from "./money.ts";
 import type { World } from "@nenos/demo/world";
 import { getCompany } from "./company.ts";
-import { countDemos, getDemo, getOpenRemovals, saveCompany, saveDemo, savePerson, saveTitle } from "./db.ts";
+import { countDemos, getDemo, getOpenRemovals, getRequests, saveCompany, saveDemo, savePerson, saveTitle } from "./db.ts";
 
 // The public trial. It exists only when DEMO_URL is set.
 const PER_DAY = 60; // each made-up company costs about 0.02 test SOL
@@ -44,5 +45,10 @@ export async function demoStep(org: string): Promise<number | null> {
   if (seat.holder === demo.manager) return 0;
   if (getOpenRemovals(org).some((r) => r.seat === MANAGER)) return 1;
   if (company.seats[MEMBER].spent <= BigInt(demo.loaded)) return 2;
-  return seat.holder === demo.next ? 4 : 3;
+  if (seat.holder !== demo.next) return 3;
+  // Loads that the member could not sign for alone.
+  const member = company.seats[MEMBER];
+  const asked = getRequests(org, MEMBER, member.holderSeq).filter((r) => (toUnits(r.total) ?? 0n) > member.signMax);
+  if (asked.some((r) => !r.needs_approval || r.declined_by)) return 6;
+  return asked.length ? 5 : 4;
 }

@@ -47,7 +47,7 @@ export default async function SeatPage({ params, searchParams }: { params: Promi
       </nav>
       <div className="title seat-title">
         <h1>{seat.title}</h1>
-        <p><Person name={seat.person} seat={seat.id} /> <span className="badge">{seat.badge}</span></p>
+        <p><Person name={seat.person} seat={seat.id} /> <span className="badge">{seat.holder ? seat.badge : seat.badge.replace(/\.\d+$/, "")}</span></p>
         {(above || (manages(seat, wallet) && seat.holder === wallet)) && (
           <SeatTools org={org} wallet={wallet} above={above} below={allBelow} places={above ? placesFor(company, wallet, seat).map(({ id, title }) => ({ id, title })) : []}
             seat={{ id: seat.id, title: seat.title, limit: plain(seat.limit), signMax: plain(seat.signMax), canManage: seat.canManage, active: seat.active, empty: !seat.holder, open: seat.open, seq: seat.holderSeq, person: seat.person }} />
@@ -97,7 +97,7 @@ export default async function SeatPage({ params, searchParams }: { params: Promi
           {below.length > 0 && (
             <section className="panel">
               <h2>Seats below</h2>
-              {promised > seat.limit && <p>Promised {dollars(promised)} of {dollars(seat.limit)}. The first to load gets it.</p>}
+              {promised > seat.limit && <p>These limits add up to {dollars(promised)}, more than the {dollars(seat.limit)} of this seat. Whoever loads first gets it.</p>}
               <ul className="below">
                 {below.map((s) => (
                   <li key={s.id}><Link href={`/${org}/seats/${s.id}`}>

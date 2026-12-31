@@ -1,4 +1,5 @@
 import type { CardView } from "../lib/service.ts";
+import { atGiftCardSeller } from "../lib/gift-cards.ts";
 import { dollars, toUnits } from "../lib/money.ts";
 
 const when = (at: string) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
@@ -19,7 +20,7 @@ export function Purchases({ view, csv }: { view: CardView; csv?: string }) {
               return (
               <tr key={r.id} className={r.status === "declined" ? "declined" : undefined}>
                 <td>{when(r.date)}</td>
-                <td>{r.description}{r.status !== "success" && <small>{r.status}{r.declineReason && r.declineReason.toLowerCase() !== r.status && `: ${r.declineReason}`}</small>}</td>
+                <td>{r.description}{r.status !== "success" && <small>{r.status}{r.declineReason && r.declineReason.toLowerCase() !== r.status && `: ${r.declineReason}`}</small>}{atGiftCardSeller(r) && <small className="flag">Known gift-card seller</small>}</td>
                 <td className="num">{amount > 0n ? `+${dollars(amount)}` : dollars(-amount)}</td>
               </tr>
               );
