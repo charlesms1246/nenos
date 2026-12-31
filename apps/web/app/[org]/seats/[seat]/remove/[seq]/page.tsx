@@ -1,14 +1,18 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Watch } from "../../../../../../components/load.tsx";
 import { PeopleBelow, RemovalButton, type Below } from "../../../../../../components/removal.tsx";
+import { Repeating } from "../../../../../../components/repeating.tsx";
 import { Shell } from "../../../../../../components/shell.tsx";
 import { isAbove, short, type Company, type Seat } from "../../../../../../lib/company.ts";
 import { getNames, getRemoval, type Removal } from "../../../../../../lib/db.ts";
+import { fewAtOnce } from "../../../../../../lib/few.ts";
 import { whoPlaced } from "../../../../../../lib/history.ts";
 import { dollars, toUnits } from "../../../../../../lib/money.ts";
 import { cardsOf, openRemovals, removedInside, type LeftCard } from "../../../../../../lib/removal.ts";
+import { getPast } from "../../../../../../lib/service.ts";
 import { getViewer } from "../../../../../../lib/viewer.ts";
 
 export const metadata: Metadata = { title: "Remove a person" };
@@ -33,6 +37,9 @@ export default async function Remove({ params }: { params: Promise<{ org: string
   const under = company.seats.filter((s) => s.id !== seat.id && s.path.includes(seat.id) && s.holder).length;
   const name = removal?.name ?? seat.person!;
   const leaver = removal?.wallet ?? seat.holder!;
+  // Their cards in other seats are frozen too, where this person is above the seat.
+  const places = [{ id: seat.id, seq }, ...inside.map((r) => ({ id: r.seat, seq: r.seq })),
+    ...company.seats.filter((s) => s.id !== seat.id && s.holder === leaver && isAbove(company, wallet, s.id) && !inside.some((r) => r.seat === s.id && r.seq === s.holderSeq)).map((s) => ({ id: s.id, seq: s.holderSeq }))];
   const others = company.seats.filter((s) => s.id !== seat.id && s.holder === leaver && !s.path.includes(seat.id));
 
   return (
@@ -45,6 +52,11 @@ export default async function Remove({ params }: { params: Promise<{ org: string
         <p>The seat keeps its limit and what was loaded this month. The team below keeps loading.</p>
       </div>
       {cards.some((c) => c.state === "usable") && <Watch />}
+      <div className="stack">
+      <section className="panel">
+        <h2>Payments that may stop</h2>
+        <Suspense fallback={<p className="muted">Reading what was bought</p>}><MayStop org={org} places={places} /></Suspense>
+      </section>
       <ol className="stack steps">
         <li className={`panel ${removal ? "done" : ""}`}>
           <h2>{removal ? "Their loads are stopped" : "Stop their loads and freeze their cards"}</h2>
@@ -71,8 +83,14 @@ export default async function Remove({ params }: { params: Promise<{ org: string
           )}
         </li>
       </ol>
+      </div>
     </Shell>
   );
+}
+
+async function MayStop({ org, places }: { org: string; places: { id: number; seq: number }[] }) {
+  const views = (await fewAtOnce(places, (p) => getPast(org, p.id, p.seq).catch(() => [null]))).flat();
+  return <Repeating views={views} mayStop none={<p>We found no payments that repeat. Some may still be missing: this is a guess from names, amounts and dates.</p>} />;
 }
 
 function Cards({ cards, company }: { cards: LeftCard[]; company: Company }) {

@@ -44,6 +44,8 @@ describe("people", { concurrency: true }, () => {
 
     // Maya adds a seat for a wallet nobody knows. This is what the check of people below is for.
     await maya.goto(on.seat(1));
+    await maya.getByText("Zoom.us").waitFor();
+    assert.equal(await maya.getByRole("heading", { name: "Payments that repeat" }).count(), 0, "only for those above");
     await addSeat(maya, "Field agent", "100", "50");
     await maya.goto(on.seat(7));
     await place(maya, "Alex Moreau", (await generateKeyPairSigner()).address);
@@ -83,10 +85,19 @@ describe("people", { concurrency: true }, () => {
     await priya.goto(on.seat(1));
     const loaded = async () => cents(await priya.locator("dt:text('Loaded this month') + dd").innerText());
     const before = await loaded();
+    // Payments that repeat: for those above only, and on the removal page before and after the first signature.
+    const zoom = priya.getByRole("listitem").filter({ hasText: "a known subscription service" });
+    await priya.getByRole("heading", { name: "Payments that repeat" }).waitFor();
+    assert.match(await zoom.innerText(), /^Zoom\.us[^]*\$15\.99$/);
+    assert.equal(await zoom.getByText("May stop").count(), 0, "nobody is leaving yet");
     await priya.getByRole("link", { name: "Remove Maya Lindqvist" }).click();
+    await zoom.getByText("May stop").waitFor();
+    assert.equal(await priya.getByText("LinkedIn").count(), 0, "a declined payment");
+    await on.shoot(priya, "may-stop");
     await priya.getByRole("button", { name: "Sign and stop their loads" }).click();
     await priya.getByText("$65.26 is on this card. We cannot move it back.").waitFor();
     await priya.getByText("Frozen", { exact: true }).waitFor();
+    await zoom.getByText("May stop").waitFor();
     await guard.goto(firstCheck);
     await guard.getByRole("heading", { name: "This ID is not valid" }).waitFor();
     await maya.getByRole("button", { name: "Sign and show" }).click();

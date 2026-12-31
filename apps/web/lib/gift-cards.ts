@@ -6,6 +6,9 @@ const SELLERS = [
 ];
 const PATTERN = new RegExp(`\\b(${SELLERS.join("|")})\\b`);
 
+/** Money left the card. A refund is a positive amount. */
+export const wasPaid = (p: Purchase) => p.status !== "declined" && p.amountUsd.startsWith("-");
+/** The shop in small letters, with a space for every other sign. */
+export const nameOf = (p: Purchase) => p.description.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 /** Money that went to a known gift-card seller. Only a hint: shops choose their own names, and this list is short. */
-export const atGiftCardSeller = (p: Purchase) =>
-  p.status !== "declined" && p.amountUsd.startsWith("-") && PATTERN.test(p.description.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " "));
+export const atGiftCardSeller = (p: Purchase) => wasPaid(p) && PATTERN.test(nameOf(p));

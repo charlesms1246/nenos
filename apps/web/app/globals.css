@@ -16,7 +16,7 @@ h1 { font-size: clamp(32px, 3.6vw, 48px); line-height: 1.04; letter-spacing: -.0
 h2 { font-size: 20px; line-height: 1.25; letter-spacing: -.015em; font-weight: 500; }
 h3 { font-size: 14px; font-weight: 600; }
 ul, ol { list-style: none; padding: 0; }
-small { font-size: 13px; color: var(--muted); }
+small { font-size: 13px; color: var(--muted); } label small { font-weight: 400; }
 .num, dd { font-variant-numeric: tabular-nums; }
 .muted { color: var(--muted); font-size: 14px; }
 .bad { color: var(--bad); }

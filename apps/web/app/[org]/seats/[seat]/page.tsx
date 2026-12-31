@@ -7,6 +7,7 @@ import { FreezeButton, FreezeBranch } from "../../../../components/card-tools.ts
 import { Person } from "../../../../components/person.tsx";
 import { Unfinished } from "../../../../components/unfinished.tsx";
 import { Purchases } from "../../../../components/purchases.tsx";
+import { Repeating } from "../../../../components/repeating.tsx";
 import { SeatTools } from "../../../../components/seat-tools.tsx";
 import { Shell } from "../../../../components/shell.tsx";
 import { openRemovals } from "../../../../lib/removal.ts";
@@ -70,6 +71,7 @@ export default async function SeatPage({ params, searchParams }: { params: Promi
             {!seesCard ? <p className="muted">Only this person and the managers above them can see purchases.</p>
               : <Suspense fallback={READING}><Activity view={view!} csv={`/${org}/seats/${seat.id}/activity.csv`} /></Suspense>}
           </section>
+          {(above || isOwner) && <Suspense><Repeats view={view!} mayStop={seat.leaving || seat.until !== null} /></Suspense>}
           {chosen && (
             <section className="panel" id="earlier">
               <h2>Earlier people in this seat</h2>
@@ -126,6 +128,10 @@ async function Activity({ view, csv }: { view: View; csv: string }) {
   const card = await view;
   return card ? <Purchases view={card} csv={csv} /> : <p className="bad">The card activity could not be read. Reload in a moment.</p>;
 }
+async function Repeats({ view, mayStop }: { view: View; mayStop: boolean }) {
+  const list = Repeating({ views: [await view], mayStop });
+  return list && <section className="panel"><h2>Payments that repeat</h2>{list}</section>;
+}
 async function OnCard({ view }: { view: View }) {
   const card = (await view)?.card;
   return card && <><dt>On the card</dt><dd>{card.balance === null ? "Not known" : dollars(toUnits(card.balance) ?? 0n)}{card.frozen && (card.frozenBy === "holder" ? ", frozen by the holder" : ", frozen")}</dd></>;
@@ -147,6 +153,7 @@ async function Past({ org, seat, who }: { org: string; seat: number; who: Earlie
           <Purchases view={view} />
         </div>
       ))}
+      <Repeating views={cards} mayStop />
       {cards.some((c) => c.purchases.rows.length > 0) && <p><a href={`/${org}/seats/${seat}/activity.csv?earlier=${who.seq}`} download>Download as CSV</a></p>}
     </>
   );
