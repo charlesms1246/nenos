@@ -101,6 +101,11 @@ describe("move-float", { concurrency: true }, () => {
     const r = await moveFloat(old, at.next, "yes\n", undefined, ["--payer", next.file]);
     assert.deepEqual([r.code, await usdc(at.old), await sol(at.old), await usdc(at.next)], [0, 0n, 0n, 71_000_000n], r.out);
   });
+  test("the old key named as the payer is the same as naming none", async () => {
+    const { old, at } = await pair("same", { dollars: "70", lamports: 500_000_000n });
+    const r = await moveFloat(old, at.next, "yes\n", undefined, ["--payer", old.file]);
+    assert.deepEqual([r.code, await usdc(at.old), await sol(at.old)], [0, 0n, 0n], r.out);
+  });
   test("answering no, or nothing, moves nothing", async () => {
     const { old, at } = await pair("no", { dollars: "70", lamports: 500_000_000n });
     for (const answer of ["no\n", "\n", "y\n"]) assert.equal((await moveFloat(old, at.next, answer)).code, 1);

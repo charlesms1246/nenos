@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { Cards } from "../../apps/card-service/src/cards.ts";
 import { Store } from "../../apps/card-service/src/store.ts";
@@ -92,6 +93,15 @@ test("freeze-all does not call it a success when the copy of the database lacks 
   copyFileSync(join(dir, "cards.db"), join(dir, "copy.db")); // without cards.db-wal
   const { code, out } = await freezeCommand(c.fake.url, join(dir, "copy.db"));
   assert.ok(code !== 0 || (await c.vibed.card(card)).frozen, `it said "${out.trim().split("\n").at(-1)}", and the card works`);
+}));
+
+test("another program's database is refused and left as it was", () => onDisk(async (c, _original, dir) => {
+  const file = join(dir, "other.db");
+  const other = new DatabaseSync(file);
+  other.exec("create table theirs (x)");
+  assert.notEqual((await freezeCommand(c.fake.url, file)).code, 0);
+  assert.deepEqual(other.prepare("select name from sqlite_master").all().map((r) => r.name), ["theirs"]);
+  other.close();
 }));
 
 test("freeze-all does not call it a success when there is no database at that place", () => onDisk(async (c, _original, dir, card) => {

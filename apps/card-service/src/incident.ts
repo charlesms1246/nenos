@@ -3,6 +3,7 @@
 //   node --env-file=.env.local src/incident.ts <command>
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
+import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   AccountRole, address, appendTransactionMessageInstructions, assertIsSendableTransaction, compileTransaction, createKeyPairSignerFromBytes,
@@ -77,6 +78,11 @@ async function confirm() {
 function openStore() {
   const file = env("DATABASE_FILE");
   if (!existsSync(file)) throw new Error(`there is no database at ${file}`);
+  // Looked at first, because opening another program's file would write our tables into it.
+  const look = new DatabaseSync(file, { readOnly: true });
+  const ours = look.prepare("select 1 from sqlite_master where name = 'request'").get();
+  look.close();
+  if (!ours) throw new Error(`${file} is not a complete database of the card service. Copy cards.db together with cards.db-wal`);
   const store = new Store(file);
   const [cards, orders] = [store.cards({}).length, store.newestRequest()];
   if (!cards && !orders) throw new Error(`the database ${file} is empty. Copy cards.db together with cards.db-wal`);
@@ -135,7 +141,8 @@ async function moveFloat() {
     return BigInt(value.find((a) => a.pubkey === from)?.account.data.parsed.info.tokenAmount.amount ?? 0);
   };
   const sol = async () => (await rpc.getBalance(old.address, { commitment: "confirmed" }).send()).value;
-  const payer = process.argv.includes("--payer") ? await keyFile(option("payer")) : old;
+  const named = process.argv.includes("--payer") ? await keyFile(option("payer")) : old;
+  const payer = named.address === old.address ? old : named;
   const { signer } = (await fetchConfig(rpc, (await findConfigPda())[0])).data;
   console.log(`From ${old.address}\nTo   ${to}${to === signer ? ", the card service's signer now" : "\n     THIS IS NOT THE CARD SERVICE'S SIGNER"}`);
   console.log(`$${fromBase(await usdc())} in USDC and ${Number(await sol()) / 1e9} SOL, less the network's fees. This cannot be undone: compare the address.`);
@@ -180,7 +187,10 @@ async function report() {
   const since = Date.parse(option("since"));
   if (Number.isNaN(since)) throw new Error("--since is not a time");
   const store = openStore();
-  const chain = rpcChain(connect(env("SOLANA_RPC_URL")), address(env("USDC_MINT")));
+  const rpc = connect(env("SOLANA_RPC_URL"));
+  const chain = rpcChain(rpc, address(env("USDC_MINT")));
+  const newest = store.newestRequest() ?? 0;
+  let open = 0n;
   // The chain is the truth: a thief's loads are not in our database.
   const loads = (await chain.records()).filter((r) => Number(r.createdAt) * 1000 >= since);
   const owed = store.owed();
@@ -188,11 +198,15 @@ async function report() {
     console.log(`\nCompany ${org}, owner ${(await chain.org(org))?.owner}`);
     for (const r of loads.filter((l) => l.org === org)) {
       const ours = store.requestByAddress(r.payAddress);
+      if (ours?.state === "landed" || ours?.state === "owed") open += r.amountLeft;
+      const doubt = !ours && Number(r.createdAt) * 1000 > newest ? "  (newer than all in this database: ours, if the copy is old)" : "";
       const time = new Date(Number(r.createdAt) * 1000).toISOString().slice(0, 16);
-      console.log(`  ${time}  seat ${r.seatId}.${r.holderSeq}  $${fromBase(r.amountLeft)} ${ours?.state === "completed" ? "loaded on the card" : `not returned  ${ours ? ours.state : "NOT OURS"}`}  to ${r.payAddress}`);
+      console.log(`  ${time}  seat ${r.seatId}.${r.holderSeq}  $${fromBase(r.amountLeft)} ${ours?.state === "completed" ? "loaded on the card" : `not returned  ${ours ? ours.state : "NOT OURS"}`}  to ${r.payAddress}${doubt}`);
     }
     for (const o of owed.filter((x) => x.org === org)) console.log(`  we owe $${fromBase(o.amount)} to seat ${o.seat} (${o.reason})`);
   }
+  const { signer } = (await fetchConfig(rpc, (await findConfigPda())[0])).data;
+  console.log(`\nLoads shown as "landed" or "owed": $${fromBase(open)}. That is the most we may have to pay back. ${signer} holds $${fromBase(await chain.usdc(signer))}.`);
 }
 
 if (process.argv[1] === new URL(import.meta.url).pathname) {

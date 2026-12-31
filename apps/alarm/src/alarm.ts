@@ -42,6 +42,7 @@ export class Alarm {
       create table if not exists load (pay_address text not null, created_at integer not null, done integer not null default 0, primary key (pay_address, created_at)) strict;
       create table if not exists card_order (place text primary key, pay_address text not null, card text) strict;
       create table if not exists odd_card (card text not null, place text not null, accepted integer not null default 0, primary key (card, place)) strict;
+      create table if not exists reported (pay_address text not null, created_at integer not null, primary key (pay_address, created_at)) strict;
       create table if not exists setting (name text primary key, value text not null) strict;
     `);
   }
@@ -94,6 +95,12 @@ export class Alarm {
     if (!changes) throw new Error(`no problem was reported for card ${card} with seat ${seat} of ${org}`);
   }
 
+  /** A person has dealt with every problem of the loads to this address. A later load to it is reported again. */
+  acceptLoad(payAddress: string) {
+    const { changes } = this.#db.prepare("update load set done = 1 where pay_address = ? and created_at in (select created_at from reported where pay_address = load.pay_address)").run(payAddress);
+    if (!changes) throw new Error(`no problem was reported for a load to ${payAddress}`);
+  }
+
   async #settings() {
     for (const [name, value] of Object.entries(await this.#w.settings())) {
       const right = this.#db.prepare("select value from setting where name = ?").get(name)?.value;
@@ -125,6 +132,7 @@ export class Alarm {
     }
 
     if (problems.length) {
+      this.#db.prepare("insert or ignore into reported values (?, ?)").run(r.payAddress, r.createdAt);
       this.#w.page(`${problems.join(". ")}: ${usd(r.amountLeft)} from seat ${r.seatId}.${r.holderSeq} of ${r.org} to ${r.payAddress}${m ? `, payment ${m.id}` : ""}`);
     } else if (settled) {
       this.#db.prepare("update load set done = 1 where pay_address = ? and created_at = ?").run(r.payAddress, r.createdAt);

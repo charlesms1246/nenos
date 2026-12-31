@@ -66,6 +66,22 @@ test("money sent to an address that is not Vibed's: it leaves, and a person is t
   assert.match(pages.join(), /NOT A VIBED PAYMENT: \$100\.00 from seat 2\.1/);
 });
 
+test("a theft that was dealt with is not repeated, and a later one to the same address is told", async () => {
+  const thief = (await generateKeyPairSigner()).address;
+  const load = (createdAt: bigint) => ({ org: "Org", seatId: 2, holderSeq: 1, payAddress: thief, amountLeft: 50_000_000n, createdAt }) as any;
+  const open = [load(1n)];
+  const said: string[] = [];
+  const a = new Alarm({ records: async () => open, match: async () => null, cover: async () => 0n, settings: async () => ({}), page: (t) => said.push(t), note: () => {} }, ":memory:");
+  assert.throws(() => a.acceptLoad(thief), /no problem was reported/);
+  await a.round();
+  a.acceptLoad(thief);
+  await a.round();
+  assert.equal(said.length, 1);
+  open.push(load(2n));
+  await a.round();
+  assert.equal(said.length, 2);
+});
+
 test("a real Vibed payment that loads someone else's card", async () => {
   await tap(c, "r1", "10", c.member, order);
   await run();

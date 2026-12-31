@@ -76,6 +76,13 @@ if (process.argv[2] === "accept-card") {
   log(`accepted card ${card} for seat ${seat} of ${org}, and for no other`);
   process.exit();
 }
+// "node src/main.ts accept-load <address the money went to>" for a theft or another problem that has been dealt with.
+if (process.argv[2] === "accept-load") {
+  const at = process.argv[3] ?? "";
+  alarm.acceptLoad(at);
+  log(`accepted what was reported for the load to ${at}`);
+  process.exit();
+}
 for (;;) {
   // Another service calls a person when this stops coming.
   const beat = process.env.HEARTBEAT_URL;

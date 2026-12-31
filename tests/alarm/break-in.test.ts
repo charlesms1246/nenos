@@ -220,6 +220,7 @@ test("the break-in runbook from start to finish", { timeout: 500_000 }, async (t
   const adas = await chain.record((await local.fake.control("/state") as any).payments.find((p: any) => p.amount_usd === 30).pay_address);
   const bens = await chain.record(undecided.pay_address);
   assert.match(report, new RegExp(`we owe \\$${Number(adas!.amountLeft) / 1e6} to seat 1 `));
+  assert.match(report, new RegExp(`"owed": \\$${Number(adas!.amountLeft + bens!.amountLeft) / 1e6}\\. .*${fresh.signer.address} holds \\$105\\.`));
   t.diagnostic(`the report before the service runs again:\n${report}`);
 
   // ---- 5. Settle. Only the running card service pays debts, so it starts here, with everything new.
@@ -251,6 +252,12 @@ test("the break-in runbook from start to finish", { timeout: 500_000 }, async (t
   assert.equal(again.status, "sign", again.error);
   await call(c2, "POST", `/loads/${waiting.id}/submit`, await sign(cleo, again.tx));
   await until("Cleo's card", async () => (await call(c2, "GET", `/loads/${waiting.id}`)).state === "completed");
+
+  // The thefts are dealt with. The running alarm stops repeating them.
+  for (const address of stolen) {
+    const accepted = startAlarm("accept-load", address);
+    assert.equal(await accepted.ended, 0, accepted.text);
+  }
 
   // The alarm has seen all of it, and has nothing to say about the honest part.
   await sleep(8000);
