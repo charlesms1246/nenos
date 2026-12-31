@@ -21,8 +21,10 @@ export const Price = ({ quote }: { quote: Quote }) => (
 );
 
 /** Loads the seat's virtual card, or orders one when `order` is set. */
-export function LoadCard({ org, seat, wallet, limits, order = false, onlineOnly = false }: {
+export function LoadCard({ org, seat, wallet, limits, order = false, onlineOnly = false, waiting = false }: {
   org: string; seat: number; wallet: string; limits: Limit[]; order?: boolean; onlineOnly?: boolean;
+  /** The load before this one has not arrived. The card service refuses a second one until then. */
+  waiting?: boolean;
 }) {
   const router = useRouter();
   const [amount, setAmount] = useState("");
@@ -99,7 +101,7 @@ export function LoadCard({ org, seat, wallet, limits, order = false, onlineOnly 
           <Price quote={quote} />
         )}
         <div className="row">
-          <button className="button primary" disabled={step !== ""}>{step || (quote ? "Sign and load" : "See the full price")}</button>
+          <button className="button primary" disabled={step !== "" || waiting}>{step || (waiting ? "Your last load is on its way" : quote ? "Sign and load" : "See the full price")}</button>
           {quote && step === "" && <button type="button" className="button" onClick={reset}>Change amount</button>}
         </div>
         {error && <p className="bad" role="alert">{error}</p>}

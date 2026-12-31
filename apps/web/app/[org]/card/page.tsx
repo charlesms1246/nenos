@@ -59,7 +59,7 @@ export default async function MyCard({ params, searchParams }: { params: Promise
           {view && seat.open && !seat.leaving && !card?.switchingOn && !card?.frozen && (
             <section className="panel">
               <h2>{card ? "Load the card" : "Order your virtual card"}</h2>
-              <LoadCard org={org} seat={seat.id} wallet={wallet} limits={limits} order={!card} onlineOnly={demoOn()} />
+              <LoadCard org={org} seat={seat.id} wallet={wallet} limits={limits} order={!card} waiting={rows.some((r) => r.load?.state === "sent" || r.load?.state === "landed")} onlineOnly={demoOn()} />
             </section>
           )}
           {card?.frozen && <p className="notice">{card.frozenBy === "above" ? "Someone above you froze this card. Ask them to unfreeze it." : "This card is frozen. New payments are blocked and it cannot be loaded."}</p>}
