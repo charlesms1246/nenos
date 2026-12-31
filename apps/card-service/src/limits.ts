@@ -1,9 +1,12 @@
 /** A refusal the person can read. Anything else is an internal error. */
 export class Refused extends Error {
   status: number;
-  constructor(message: string, status = 409) {
+  /** The seat that the sentence names by number. The website knows its title. */
+  about?: { org: string; seat: number };
+  constructor(message: string, status = 409, about?: { org: string; seat: number }) {
     super(message);
     this.status = status;
+    this.about = about;
   }
 }
 

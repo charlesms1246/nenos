@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { address, fetchEncodedAccounts, isAddress, type Address, type Base58EncodedBytes } from "@solana/kit";
 import { connect, findSeatPda, findUsdcAccount, getOrgDecoder, getSeatDecoder, MAX_LEVELS, monthOf, NENOS_PROGRAM_ADDRESS, timeOver } from "@nenos/client";
-import { manages } from "./above.ts";
+import { limitName, manages } from "./above.ts";
 import { getNames, getOpenRemovals } from "./db.ts";
 import { min } from "./money.ts";
 import { share } from "./share.ts";
@@ -90,7 +90,7 @@ export const getCompany = cache(async (org: string): Promise<Company | null> => 
 /** The limits a load from this seat has to pass. Seat 0's limit is the whole company's. */
 export const limitsOf = (company: Company, seat: Seat) => seat.path.map((id) => {
   const { title, limit, spent } = company.seats[id];
-  return { id, title: id === 0 ? `Whole company (${title})` : title, limit, spent };
+  return { id, title: limitName(id, title), limit, spent };
 });
 
 export const codeOf = (org: string) => org.slice(0, 4).toUpperCase();

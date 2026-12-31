@@ -245,7 +245,7 @@ test("above the signing limit the manager signs", async () => {
 test("a load over a limit is refused at once, also when someone above would have to sign it", async () => {
   await c.card();
   for (const [id, who] of [["r1", c.member], ["r2", c.manager]] as const) {
-    await assert.rejects(c.loads.prepare({ id, org: c.org, seat: 2, human: who.address, onCard: toBase("590") }), /Seat 2 has \$600 left this month/);
+    await assert.rejects(c.loads.prepare({ id, org: c.org, seat: 2, human: who.address, onCard: toBase("590") }), { message: "Seat 2 has $600.00 left this month. This needs $613.60.", about: { org: c.org, seat: 2 } });
     assert.equal(c.store.request(id), null);
   }
   assert.equal(await c.created(), 0, "Vibed was asked for a payment");
@@ -254,8 +254,8 @@ test("a load over a limit is refused at once, also when someone above would have
 test("the limit, strangers, empty seats and tiny amounts are refused before Vibed is asked to take money", async () => {
   await c.card();
   await assert.rejects(prepare("a", "100", c.stranger), /not allowed/);
-  await assert.rejects(prepare("b", "8"), /smallest load is \$9/);
-  await assert.rejects(c.loads.prepare({ id: "d", org: c.org, seat: 2, human: c.manager.address, onCard: toBase("590") }), /Seat 2 has \$600 left/);
+  await assert.rejects(prepare("b", "8"), /The smallest load is \$9\.00\./);
+  await assert.rejects(c.loads.prepare({ id: "d", org: c.org, seat: 2, human: c.manager.address, onCard: toBase("590") }), /Seat 2 has \$600\.00 left/);
   await c.place(2, EMPTY);
   await assert.rejects(prepare("e"), /Nobody is in this seat/);
   assert.equal(c.net.sent, 0);

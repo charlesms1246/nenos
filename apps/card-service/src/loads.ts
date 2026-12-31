@@ -2,7 +2,7 @@ import { isOffCurveAddress, type Address, type TransactionPartialSigner } from "
 import { MAX_LEVELS, monthOf, type Seat } from "@nenos/client";
 import { buildClose, buildLoad, buildReturn, coSign, isGone, type Chain, STALE } from "./chain.ts";
 import { Quota, Refused } from "./limits.ts";
-import { fromBase } from "./money.ts";
+import { fromBase, has, needs } from "./money.ts";
 import type { LoadRequest, Store, CardRow } from "./store.ts";
 import { checkPayment, partnerFee, quote, VibedError, type CardType, type Quote, type Vibed } from "./vibed.ts";
 
@@ -54,7 +54,7 @@ function signerPlace(path: Seat[], human: Address, total: bigint): number {
 function refuseOverLimit(path: Seat[], total: bigint, month: number) {
   for (const s of path) {
     const left = s.limit - (s.month === month ? s.spent : 0n);
-    if (total > left) throw new Refused(`Seat ${s.seatId} has $${fromBase(left > 0n ? left : 0n)} left this month. This needs $${fromBase(total)}.`);
+    if (total > left) throw new Refused(`Seat ${s.seatId} has ${has(left > 0n ? left : 0n)} left this month. This needs ${needs(total)}.`, 409, { org: s.org, seat: s.seatId });
   }
 }
 
@@ -107,14 +107,14 @@ export class Loads {
     const place = signerPlace(path, input.human, q.total);
     if (place < 0) {
       const approver = path.findIndex((s, i) => i > 0 && s.holder !== EMPTY && s.canManage && path.slice(i).every((a) => q.total <= a.signMax));
-      if (approver < 0) throw new Refused(`Nobody above can approve $${fromBase(q.total)}.`);
+      if (approver < 0) throw new Refused(`Nobody above can approve ${needs(q.total)}.`);
       return { status: "approval", seat: path[approver]!.seatId, total: q.total };
     }
     this.#refuseIfLeaving(input.org, path[place]!);
 
     // Asked before Vibed is: an order that nobody can pay for could count against all our customers.
     const inVault = await chain.usdc(input.org);
-    if (q.total > inVault) throw new Refused(`The company account holds $${fromBase(inVault)}. This needs $${fromBase(q.total)}.`);
+    if (q.total > inVault) throw new Refused(`The company account holds ${has(inVault)}. This needs ${needs(q.total)}.`);
     if (!old) this.#quotes.take(`${input.org} ${input.seat} ${target.holderSeq}`, 10, "Too many requests. Try again in an hour.");
 
     const payment = old

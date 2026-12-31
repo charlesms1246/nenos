@@ -359,3 +359,9 @@ test("the state of a load is told without a sign-in, and nothing else about it",
   assert.equal((await call(null, "GET", `/loads/${id}`)).status, 401);
   assert.equal((await call(null, "GET", `/loads/${randomUUID()}/state`)).status, 404);
 });
+
+test("a refusal over a limit says which seat it is about, so that the site can name it", async () => {
+  await c.card();
+  const r = await call(await login(c.member), "POST", "/loads", { id: randomUUID(), org: c.org, seat: 2, onCard: "590" });
+  assert.deepEqual(r, { status: 409, error: "Seat 2 has $600.00 left this month. This needs $613.60.", org: c.org, seat: 2 });
+});

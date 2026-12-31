@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
-import { fromBase, parseExact, percentOf, toBase } from "../src/money.ts";
+import { fromBase, has, needs, parseExact, percentOf, toBase } from "../src/money.ts";
 import { checkPayment, quote, type Payment, type Pricing } from "../src/vibed.ts";
 import { readWebhook } from "../src/webhook.ts";
 
@@ -18,6 +18,11 @@ test("amounts convert exactly and bad ones are refused", () => {
   for (const bad of ["1.0000001", "-1", "1e3", "", " 1", "NaN"]) assert.throws(() => toBase(bad), bad);
 });
 
+test("sentences show whole cents, and never as much as is needed when there is less", () => {
+  assert.deepEqual([has(419_300_000n), needs(419_300_000n), has(0n), has(1_234_567_000_000n)], ["$419.30", "$419.30", "$0.00", "$1,234,567.00"]);
+  assert.deepEqual([has(9_999_999n), needs(9_999_999n), needs(10_000_001n)], ["$9.99", "$10.00", "$10.01"]);
+});
+
 test("numbers keep the text that was sent", () => {
   assert.deepEqual(parseExact('{"a":[0.1,9007199254740993],"b":"x","c":null}'), { a: ["0.1", "9007199254740993"], b: "x", c: null });
 });
@@ -31,7 +36,7 @@ test("quotes match the worked costs", () => {
   assert.equal(quote(pricing, "standard", toBase("300"), false, 100).total, toBase("312"));
   assert.equal(quote(pricing, "standard", toBase("10"), true, 100).total, toBase("30.5"));
   assert.equal(quote(pricing, "online", toBase("5"), true, 100).total, toBase("15.39"));
-  assert.throws(() => quote(pricing, "standard", toBase("9"), true, 100), /smallest load is \$10/);
+  assert.throws(() => quote(pricing, "standard", toBase("9"), true, 100), /The smallest load is \$10\.00\./);
 });
 
 test("a payment that differs from the quote is refused", () => {

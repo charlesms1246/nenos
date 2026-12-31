@@ -231,7 +231,7 @@ export function createService(d: {
     } catch (e) {
       if (e instanceof Refused) {
         status = e.status;
-        answer = { error: e.message };
+        answer = { error: e.message, ...e.about };
       } else {
         const supplier = e instanceof VibedError;
         status = supplier ? 503 : 500;

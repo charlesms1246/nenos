@@ -1,6 +1,6 @@
 import { createHash, createPrivateKey, createPublicKey } from "node:crypto";
 import { getAddressDecoder } from "@solana/kit";
-import { fromBase, parseExact, percentOf, toBase } from "./money.ts";
+import { fromBase, needs, parseExact, percentOf, toBase } from "./money.ts";
 
 export type CardType = "standard" | "online";
 export type PaymentStatus =
@@ -236,7 +236,7 @@ export interface Quote { onCard: bigint; cardPrice: bigint; vibedFee: bigint; ou
 export function quote(p: Pricing, type: CardType, amount: bigint, newCard: boolean, partnerFeeBps: number): Quote {
   const t = p[type];
   const min = newCard ? t.firstMin : t.min;
-  if (amount < min) throw new Error(`the smallest load is $${fromBase(min)}`);
+  if (amount < min) throw new Error(`The smallest load is ${needs(min)}.`);
   const cardPrice = newCard ? t.card : 0n;
   const vibedFee = upToCent(amount + percentOf(amount, t.percent) + t.fixed) - amount;
   const ourFee = partnerFee(amount, partnerFeeBps);

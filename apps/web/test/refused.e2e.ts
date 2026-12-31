@@ -48,4 +48,10 @@ test("a load that Solana did not take stays on the member's page, says that noth
   const arrived = loads.filter({ hasText: "on the card" });
   await arrived.filter({ hasText: "$100.00" }).waitFor(CHANGE);
   assert.equal(await refused.count(), 1);
+
+  // Too much for the month: the seat is named by its title, and both amounts have cents.
+  await sam.reload();
+  await sam.getByLabel("Amount to put on the card").fill("400");
+  await sam.getByRole("button", { name: "See the full price" }).click();
+  await sam.getByText(/^Sales rep has \$\d+\.\d\d left this month\. This needs \$41\d\.\d\d\.$/).waitFor();
 });

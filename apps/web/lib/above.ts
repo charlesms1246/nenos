@@ -2,6 +2,9 @@ interface Seat { holder: string | null; holderSeq: number; canManage: boolean; o
 
 export const manages = (seat: Seat, wallet: string) => seat.holder === wallet && seat.canManage && seat.open && !seat.leaving;
 
+/** Seat 0 has the limit of the whole company. */
+export const limitName = (id: number, title: string) => (id === 0 ? `Whole company (${title})` : title);
+
 export interface Invited { seat: number; seq: number; /** Who invited, and in which seat they sat then. */ by: string; by_seat: number; by_seq: number; ends: number }
 /** Only for the open seat as it was then, and only while the person who invited still sits where they sat and manages it from there. */
 export function inviteStands(seats: Seat[], i: Invited, now = Date.now()) {

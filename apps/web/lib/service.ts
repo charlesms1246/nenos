@@ -1,7 +1,9 @@
 import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
+import { limitName } from "./above.ts";
 import type { Purchase } from "./csv.ts";
+import { getNames } from "./db.ts";
 
 const URL_BASE = process.env.CARD_SERVICE_URL ?? "http://127.0.0.1:4020";
 export const COOKIE = "nenos";
@@ -15,6 +17,12 @@ export class ServiceError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+/** The card service knows seats by number only. People know them by title. */
+function named({ error, org, seat }: { error?: string; org?: string; seat?: number }) {
+  const title = org && seat !== undefined && getNames(org).titles.get(seat);
+  return title ? error?.replace(`Seat ${seat}`, () => limitName(seat!, title)) : error;
 }
 
 export async function callService<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -33,7 +41,7 @@ export async function callService<T>(method: string, path: string, body?: unknow
   }
   const answer = await response.json().catch(() => ({}));
   if (response.status === 401 && token) throw new ServiceError(401, "Your sign-in has ended. Go back to the first page to go on.");
-  if (!response.ok) throw new ServiceError(response.status, answer.error ?? "The card service could not do this.");
+  if (!response.ok) throw new ServiceError(response.status, named(answer) ?? "The card service could not do this.");
   return answer as T;
 }
 

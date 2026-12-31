@@ -13,6 +13,11 @@ export function fromBase(base: bigint): string {
   return `${base / USDC}${frac && `.${frac}`}`;
 }
 
+/** For sentences: always two decimals. What there is rounds down and what is needed rounds up, so the two never look equal when they are not. */
+const cents = (n: bigint) => `$${(n / 100n).toLocaleString("en-US")}.${(n % 100n).toString().padStart(2, "0")}`;
+export const has = (base: bigint) => cents(base / 10_000n);
+export const needs = (base: bigint) => cents((base + 9_999n) / 10_000n);
+
 /** Percentage of an amount, rounded up. `percent` is decimal text such as "3.8". */
 export function percentOf(base: bigint, percent: string): bigint {
   const scaled = toBase(percent) * base;
