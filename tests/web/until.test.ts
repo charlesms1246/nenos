@@ -54,6 +54,7 @@ async function change(who: string, wanted: object, label?: string) {
 }
 
 test("when a manager's time is over, what waited for them goes to the next one above and nothing is left in their hands", { timeout: 400_000 }, async () => {
+  await change("Ines", { kind: "setTerms", seat: 5, limit: "600" }); // room for a load that Tomasz may not sign for alone
   // Tomasz holds a second seat, which ends together with the time of Ines, who is above both.
   const end = Math.floor(Date.now() / 1000) + 90;
   await change("Ines", { kind: "setHolder", seat: 6, holder: north.people.get("Tomasz")!.address, until: end }, "Tomasz Zielinski");

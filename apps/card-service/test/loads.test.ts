@@ -242,6 +242,15 @@ test("above the signing limit the manager signs", async () => {
   assert.equal(await spent(), "312");
 });
 
+test("a load over a limit is refused at once, also when someone above would have to sign it", async () => {
+  await c.card();
+  for (const [id, who] of [["r1", c.member], ["r2", c.manager]] as const) {
+    await assert.rejects(c.loads.prepare({ id, org: c.org, seat: 2, human: who.address, onCard: toBase("590") }), /Seat 2 has \$600 left this month/);
+    assert.equal(c.store.request(id), null);
+  }
+  assert.equal(await c.created(), 0, "Vibed was asked for a payment");
+});
+
 test("the limit, strangers, empty seats and tiny amounts are refused before Vibed is asked to take money", async () => {
   await c.card();
   await assert.rejects(prepare("a", "100", c.stranger), /not allowed/);

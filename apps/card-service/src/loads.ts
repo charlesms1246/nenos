@@ -51,6 +51,13 @@ function signerPlace(path: Seat[], human: Address, total: bigint): number {
     s.holder === human && (i === 0 || s.canManage) && path.slice(i).every((above) => total <= above.signMax));
 }
 
+function refuseOverLimit(path: Seat[], total: bigint, month: number) {
+  for (const s of path) {
+    const left = s.limit - (s.month === month ? s.spent : 0n);
+    if (total > left) throw new Refused(`Seat ${s.seatId} has $${fromBase(left > 0n ? left : 0n)} left this month. This needs $${fromBase(total)}.`);
+  }
+}
+
 export class Loads {
   #d: Deps;
   #now: () => number;
@@ -95,6 +102,8 @@ export class Loads {
     const type = input.newCard?.type ?? card!.type;
     const q = this.#quote(await vibed.pricing(), type, input.onCard, !!input.newCard);
 
+    // Before anyone is asked: no signature can make such a load valid.
+    refuseOverLimit(path, q.total, monthOf(this.#now()));
     const place = signerPlace(path, input.human, q.total);
     if (place < 0) {
       const approver = path.findIndex((s, i) => i > 0 && s.holder !== EMPTY && s.canManage && path.slice(i).every((a) => q.total <= a.signMax));
@@ -122,11 +131,7 @@ export class Loads {
       throw new Refused("This request is too old. Start a new one.");
     }
     const total = payment.payAmount!;
-    const month = monthOf(this.#now());
-    for (const s of path) {
-      const left = s.limit - (s.month === month ? s.spent : 0n);
-      if (total > left) throw new Refused(`Seat ${s.seatId} has $${fromBase(left > 0n ? left : 0n)} left this month. This needs $${fromBase(total)}.`);
-    }
+    refuseOverLimit(path, total, monthOf(this.#now()));
     if (path.slice(place).some((s) => total > s.signMax)) throw new Refused("The price changed. Try again.");
 
     const lifetime = await chain.lifetime();
