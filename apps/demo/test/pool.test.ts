@@ -48,6 +48,23 @@ test("a company from last month is not handed out", async () => {
   assert.equal(pool.take()!.org, "org2");
 });
 
+test("a visitor has the Solana node to themselves for a while, unless no company is left", async () => {
+  let now = Date.parse("2027-01-10T12:00:00Z");
+  const m = maker();
+  const pool = new Pool({ file: ":memory:", make: m.make, ready: 2, now: () => now });
+  await pool.fill();
+  pool.take();
+  await pool.fill();
+  assert.equal(m.count(), 2, "it made one next to a visitor");
+  now += 180_000;
+  await pool.fill();
+  assert.equal(m.count(), 3);
+  pool.take();
+  pool.take();
+  await pool.fill();
+  assert.equal(m.count(), 5, "the next visitor would get none");
+});
+
 test("only the web server may take one", async () => {
   const pool = new Pool({ file: ":memory:", make: maker().make, ready: 1 });
   await pool.fill();

@@ -11,12 +11,13 @@ const done = (what: string) => {
   since = Date.now();
 };
 const bar = page.getByRole("region", { name: "Test wallet" });
-/** A button is there a moment before its code is. A person is slower than that, this script is not. */
-const click = async (button: Locator) => {
-  await button.waitFor();
-  while (!(await button.evaluate((e) => Object.keys(e).some((key) => key.startsWith("__reactProps"))))) await page.waitForTimeout(50);
-  await button.click();
+/** A button or a field is there a moment before its code is. A person is slower than that, this script is not. */
+const ready = async (part: Locator) => {
+  await part.waitFor();
+  while (!(await part.evaluate((e) => Object.keys(e).some((key) => key.startsWith("__reactProps"))))) await page.waitForTimeout(50);
+  return part;
 };
+const click = async (button: Locator) => (await ready(button)).click();
 const press = (name: string) => click(page.getByRole("button", { name }));
 const go = (name: string) => click(bar.getByRole("button", { name }));
 try {
@@ -36,7 +37,7 @@ try {
   await press("Keep everyone listed and finish");
   await go("Open Sam's card as Sam");
   done("Dario's seat emptied");
-  await page.getByLabel("Amount to put on the card").fill("50");
+  await (await ready(page.getByLabel("Amount to put on the card"))).fill("50");
   await press("See the full price");
   await press("Sign and load");
   const link = page.getByRole("link", { name: "See it on Solana" });
@@ -50,7 +51,7 @@ try {
   await press("Sign and place");
   await go("Open Sam's card as Sam");
   done("Leo placed");
-  await page.getByLabel("Amount to put on the card").fill("100");
+  await (await ready(page.getByLabel("Amount to put on the card"))).fill("100");
   await press("See the full price");
   await go("Open the request as Leo");
   await page.getByRole("heading", { name: "Approvals" }).waitFor(); // the page before has a price button too
