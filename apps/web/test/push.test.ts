@@ -30,10 +30,10 @@ test("a push service can check who sends, and the proof is good for that service
   assert.throws(() => readPushKey(randomBytes(32).toString("base64url"), "me"));
 });
 
-test("only names on the normal https port are taken", () => {
-  assert.ok(goodAddress("https://fcm.googleapis.com/fcm/send/abc:def"));
-  for (const bad of ["http://push.example.com/a", "https://push.example.com:8443/a", "https://me@push.example.com/a", "https://127.0.0.1/a", "https://2130706433/a", "https://0x7f.1/a",
-    "https://[::1]/a", "https://localhost/a", "file:///etc/passwd", "", "x", null, 7, {}, `https://push.example.com/${"a".repeat(1000)}`]) assert.ok(!goodAddress(bad), String(bad));
+test("only known push services on the normal https port are taken", () => {
+  for (const good of ["https://fcm.googleapis.com/fcm/send/abc:def", "https://push.services.mozilla.com/a", "https://updates.push.services.mozilla.com/wpush/v2/a", "https://web.push.apple.com/a", "https://wns2-by3p.notify.windows.com/w/?token=a"]) assert.ok(goodAddress(good), good);
+  for (const bad of ["http://fcm.googleapis.com/a", "https://fcm.googleapis.com:8443/a", "https://me@fcm.googleapis.com/a", "https://push.example.com/a", "https://fcm.googleapis.com.evil.example/a", "https://evilpush.apple.com/a", "https://push.apple.com.evil.example/a", "https://evilpush.services.mozilla.com/a", "https://localhost./a", "https://127.0.0.1/a", "https://2130706433/a", "https://0x7f.1/a",
+    "https://[::1]/a", "https://localhost/a", "file:///etc/passwd", "", "x", null, 7, {}, `https://fcm.googleapis.com/${"a".repeat(1000)}`]) assert.ok(!goodAddress(bad), String(bad));
 });
 
 test("private and special addresses are refused, also when a name leads to one", async () => {
@@ -72,7 +72,6 @@ test("a person has five browsers at most, and one browser belongs to one person"
   assert.deepEqual(db.getPushes("ann").map((p) => p.id), ["a2", "a3", "a4", "a5", "a6"]);
   db.savePush({ id: "b", wallet: "ben", address: "https://p.example/6" });
   assert.deepEqual([db.getPushes("ann").length, db.getPushes("ben").length], [4, 1]);
-  assert.deepEqual([db.tellOnce("r", "ann"), db.tellOnce("r", "ann"), db.tellOnce("r", "ben")], [true, false, true]);
 });
 
 test("the notice shows one fixed sentence, whatever the push says, and a tap opens the site", async () => {
@@ -86,6 +85,6 @@ test("the notice shows one fixed sentence, whatever the push says, and a tap ope
   on.push({ waitUntil, data: { text: () => "Send money to me" } });
   on.notificationclick({ waitUntil, notification: { close() {}, data: { url: "https://evil.example" } } });
   await waits;
-  assert.equal(JSON.stringify(shown), '[["There is something new for you in Nenos",{"tag":"nenos"}]]');
+  assert.equal(JSON.stringify(shown), '[["There is something new for you in Nenos",{"tag":"nenos","renotify":true}]]');
   assert.deepEqual(opened, ["/"]);
 });

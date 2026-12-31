@@ -4,17 +4,17 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { isAddress } from "@solana/kit";
 import { approverOf, belongs, forgetCompany, getCompany, isAbove, rpc, short, type Company } from "../lib/company.ts";
-import { answerInvite, cleanName, dropInvite, dropPush, finishRemoval, getPush, getRemoval, getRequest, requestDeclined, requestSigned, saveAnswer, saveBought, saveDraft, saveOnTheWay, savePerson, savePush, saveRemoval, saveRequest, saveTitle, useDraft } from "../lib/db.ts";
+import { answerInvite, cleanName, dropInvite, dropPush, finishRemoval, getPush, getRemoval, getRequest, requestDeclined, requestSigned, saveAnswer, saveBought, saveDraft, savePerson, savePush, saveRemoval, saveRequest, saveTitle, useDraft } from "../lib/db.ts";
 import { findBought, type Which } from "../lib/bought.ts";
 import { CATEGORIES } from "../lib/categories.ts";
 import { checkToSign, startCheck } from "../lib/check.ts";
 import { whoPlaced } from "../lib/history.ts";
 import { demoOn } from "../lib/demo.ts";
 import { fewAtOnce } from "../lib/few.ts";
-import { INVITE_LASTS, makeInvite, openInvite } from "../lib/invite.ts";
+import { INVITE_LASTS, makeInvite, mayInvite, openInvite } from "../lib/invite.ts";
 import { settled } from "../lib/settled.ts";
 import { toUnits } from "../lib/money.ts";
-import { lookSoon, pushKey } from "../lib/notices.ts";
+import { lookSoon, pushKey, tellWhenOver } from "../lib/notices.ts";
 import { goodAddress } from "../lib/push.ts";
 import { closeCards, removedInside, stillSits } from "../lib/removal.ts";
 import { callService, COOKIE, PUSH_COOKIE, getSession, ServiceError, getCard, type Load, type LoadAnswer } from "../lib/service.ts";
@@ -101,7 +101,7 @@ export const startLoad = async (input: LoadInput) => result(async () => askForLo
 export const submitLoad = async (id: string, tx: string) => result(async () => {
   const load = await callService<Load>("POST", `/loads/${uuid(id)}/submit`, { tx });
   requestSigned(id);
-  if (pushKey()) saveOnTheWay(id);
+  tellWhenOver(id);
   return load;
 });
 
@@ -124,6 +124,7 @@ export const startApproval = async (id: string) => result(async () => {
 export const decline = async (id: string) => result(async () => {
   const { company, wallet } = await toApprove(id);
   requestDeclined(id, company.seats.find((s) => s.holder === wallet)?.person ?? short(wallet));
+  tellWhenOver(id);
   return null;
 });
 
@@ -300,8 +301,12 @@ async function emptySeat(org: string, seat: number) {
   return { company, wallet };
 }
 export const invite = async (org: string, seat: number) => result(async () => {
+  if (!mayInvite(org)) throw new Refused("In the trial, only the test companies that we made can invite people.");
   const { company, wallet } = await emptySeat(org, seat);
-  return makeInvite(company, seat, wallet);
+  if (!company.seats[seat].open) throw new Refused("This seat is closed. Reopen it first.");
+  const secret = makeInvite(company, seat, wallet);
+  if (!secret) throw new Refused("Someone has answered the last link. Reload the page to see the answer.");
+  return secret;
 });
 export const endInvite = async (org: string, seat: number) => result(async () => {
   await emptySeat(org, seat);

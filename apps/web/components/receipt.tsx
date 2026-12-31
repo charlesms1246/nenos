@@ -29,7 +29,7 @@ export function Receipt() {
         </label>
       </div>
       <div className="slip" aria-live="polite">
-        <p className="slip-head"><b>Northwind</b><span>December</span></p>
+        <p className="slip-head"><b>Northwind</b><span>This month</span></p>
         <dl>
           <dt>{p.name}, {p.title.toLowerCase()}</dt><dd>wants ${amount}</dd>
         </dl>

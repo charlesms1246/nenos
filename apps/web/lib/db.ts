@@ -38,6 +38,7 @@ const open = () => {
     ) strict;
     create table if not exists draft (org text primary key, wallet text not null, created_at integer not null, names text not null) strict;
     create table if not exists demo (org text primary key, taken_at integer not null, manager text not null, next text not null, loaded text not null) strict;
+    create table if not exists made_up (wallet text primary key) strict;
     create table if not exists stranded (card text primary key, org text not null, seat integer not null, amount text not null) strict;
     create table if not exists bought (
       org text not null, card text not null, purchase text not null, note text not null, category text not null, primary key (org, card, purchase)
@@ -51,12 +52,16 @@ const open = () => {
     create table if not exists told (id text not null, wallet text not null, at integer not null, primary key (id, wallet)) strict;
 
     create table if not exists invite (
-      hash text primary key, org text not null, seat integer not null, seq integer not null, by text not null, ends integer not null, wallet text, name text, unique (org, seat)
+      hash text primary key, org text not null, seat integer not null, seq integer not null, by text not null, by_seat integer not null, by_seq integer not null,
+      ends integer not null, wallet text, name text, unique (org, seat)
     ) strict;
   `);
   // For databases made before this column.
   if (!db.prepare("select 1 from pragma_table_info('removal') where name = 'ended'").get()) db.exec("alter table removal add column ended integer not null default 0");
-  const forget = () => db.prepare("update request set phone = null where phone is not null and created_at < ?").run(Date.now() - WAIT);
+  const forget = () => {
+    db.prepare("update request set phone = null where phone is not null and created_at < ?").run(Date.now() - WAIT);
+    db.prepare("delete from invite where ends < ?").run(Date.now());
+  };
   forget();
   setInterval(forget, 3_600_000).unref();
   return db;
@@ -157,10 +162,13 @@ export function saveAnswer(key: string, ends: number, a: IdAnswer): boolean {
 
 /** A made-up company of the public trial: who is removed in it, who comes next, and what the member had loaded at the start. */
 export interface Demo { org: string; manager: string; next: string; loaded: string }
-export const saveDemo = (d: Demo) => db().prepare("insert into demo values (?, ?, ?, ?, ?)").run(d.org, Date.now(), d.manager, d.next, d.loaded);
+export function saveDemo(d: Demo, wallets: string[]) {
+  db().prepare("insert into demo values (?, ?, ?, ?, ?)").run(d.org, Date.now(), d.manager, d.next, d.loaded);
+  for (const wallet of wallets) db().prepare("insert or ignore into made_up values (?)").run(wallet);
+}
 export const getDemo = (org: string) => db().prepare("select org, manager, next, loaded from demo where org = ?").get(org) as Demo | undefined;
-/** Somebody in a made-up company, and not a real person with a wallet of their own. */
-export const isDemoWallet = (wallet: string) => !!db().prepare("select 1 from demo where next = ?1 union select 1 from person join demo using (org) where wallet = ?1 limit 1").get(wallet);
+/** One of the people we made up. A real person can sit in a made-up company too, with a wallet of their own. */
+export const isDemoWallet = (wallet: string) => !!db().prepare("select 1 from made_up where wallet = ?").get(wallet);
 
 // ---- what people keep with a purchase
 /** All receipts of one company together. */
@@ -203,10 +211,10 @@ export function savePush(p: Push) {
 export const dropPush = (id: string) => db().prepare("delete from push where id = ?").run(id);
 /** Requests of every company that wait for someone. */
 export const getAllWaiting = () => db().prepare("select * from request where needs_approval = 1 and declined_by is null and created_at > ?").all(Date.now() - WAIT) as unknown as LoadRow[];
-/** True the first time only. */
-export function tellOnce(id: string, wallet: string): boolean {
+export const wasTold = (id: string, wallet: string) => !!db().prepare("select 1 from told where id = ? and wallet = ?").get(id, wallet);
+export function saveTold(id: string, wallet: string) {
   db().prepare("delete from told where at < ?").run(Date.now() - 2 * WAIT);
-  return db().prepare("insert or ignore into told values (?, ?, ?)").run(id, wallet, Date.now()).changes === 1;
+  db().prepare("insert or ignore into told values (?, ?, ?)").run(id, wallet, Date.now());
 }
 export const saveOnTheWay = (id: string) => db().prepare("insert or ignore into on_the_way values (?, ?)").run(id, Date.now());
 export function getOnTheWay(): string[] {
@@ -217,12 +225,12 @@ export const arrivedOrOver = (id: string) => db().prepare("delete from on_the_wa
 
 // ---- links that invite someone to an empty seat
 /** `seq` is how many people the seat had. `wallet` and `name` come from the person who answered. */
-export interface InviteRow { hash: string; org: string; seat: number; seq: number; by: string; ends: number; wallet: string | null; name: string | null }
-/** A new one takes the place of the last one for this seat. */
-export const saveInvite = (i: Omit<InviteRow, "wallet" | "name">) => {
-  db().prepare("delete from invite where ends < ?").run(Date.now());
-  db().prepare("insert or replace into invite (hash, org, seat, seq, by, ends) values (?, ?, ?, ?, ?, ?)").run(i.hash, i.org, i.seat, i.seq, i.by, i.ends);
-};
+export interface InviteRow { hash: string; org: string; seat: number; seq: number; by: string; by_seat: number; by_seq: number; ends: number; wallet: string | null; name: string | null }
+/** A new one takes the place of the last one for this seat. False when that one was answered, unless it is `over`, the hash of one that ended. */
+export const saveInvite = (i: Omit<InviteRow, "wallet" | "name">, over: string | null) =>
+  db().prepare(`insert into invite (hash, org, seat, seq, by, by_seat, by_seq, ends) values (?, ?, ?, ?, ?, ?, ?, ?) on conflict (org, seat) do update
+    set hash = excluded.hash, seq = excluded.seq, by = excluded.by, by_seat = excluded.by_seat, by_seq = excluded.by_seq, ends = excluded.ends, wallet = null, name = null
+    where wallet is null or hash = ?`).run(i.hash, i.org, i.seat, i.seq, i.by, i.by_seat, i.by_seq, i.ends, over).changes === 1;
 export const getInvite = (hash: string) => db().prepare("select * from invite where hash = ?").get(hash) as InviteRow | undefined;
 export const getInviteTo = (org: string, seat: number) => db().prepare("select * from invite where org = ? and seat = ?").get(org, seat) as InviteRow | undefined;
 /** False when somebody else was first. */

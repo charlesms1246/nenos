@@ -29,7 +29,7 @@ export async function takeCompany(): Promise<DemoCompany | string> {
   world.titles.forEach((title, seat) => saveTitle(world.org, seat, title));
   for (const p of world.people) if (p.seat !== null) savePerson(world.org, p.seat, 1, p.name, p.address);
   const company = await getCompany(world.org);
-  saveDemo({ org: world.org, manager: at(MANAGER), next: world.people.find((p) => p.seat === null)!.address, loaded: String(company!.seats[MEMBER].spent) });
+  saveDemo({ org: world.org, manager: at(MANAGER), next: world.people.find((p) => p.seat === null)!.address, loaded: String(company!.seats[MEMBER].spent) }, world.people.map((p) => p.address));
   // The owner's key stays behind: nothing on this site needs it.
   return { org: world.org, people: world.people.map(({ name, seat, address, key }) => ({ name, seat, address, key })) };
 }

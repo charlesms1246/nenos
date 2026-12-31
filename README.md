@@ -2,7 +2,7 @@
 
 **One company account. A card for everyone.**
 
-A company puts USDC in one account on Solana. Budgets branch out from it as a tree of seats. Everyone gets their own [Vibed](https://vibed.cards) virtual card, and a Solana program checks every limit above a seat before a dollar leaves the company account.
+A company puts USDC in one account on Solana. Budgets branch out from it as a tree of seats. Everyone gets their own [Vibed](https://vibed.cards) virtual card, and a Solana program checks the seat's own limit and every limit above it before a dollar leaves the company account.
 
 Small loads need nobody else. Larger ones go to the first person above who may sign for that much. Budgets belong to seats, so when people join, move or leave, the seat keeps its limit and the team below carries on.
 
@@ -19,6 +19,14 @@ Small loads need nobody else. Larger ones go to the first person above who may s
 5. USDC goes from the company account to Vibed, and Vibed puts it on Sam's card.
 
 A limit is given back only when USDC returns to the company account in the same instruction.
+
+## What else it does
+
+- Someone above an empty seat can send an invite link. It works once and gives no access: the person above still compares the wallet address and signs.
+- A person's time in a seat can end on a date. The team below carries on.
+- Purchases can have a note, a category and a receipt. Receipts are switched off in the public demo.
+- Payments that repeat are listed, also when someone leaves. This is a guess from names, amounts and dates.
+- [Check it yourself](https://nenos.charlesms.dev/proof): live figures from Solana, the hash of the program's code, and what was tested where.
 
 ## What it cannot do
 
@@ -71,4 +79,4 @@ CHROMIUM="<a Chromium-based browser>" tests/all.sh   # everything but the two be
 (cd tests/squads && npm install && npm test)   # needs the internet: reads the Squads program from devnet
 ```
 
-In all of these, a stand-in takes the place of Vibed. `apps/demo/devnet.sh` runs the public demo on devnet, and with `--sandbox` on Vibed's own sandbox. The settings of the card service are listed in `apps/card-service/.env.example`.
+In all of these, a stand-in takes the place of Vibed. `apps/demo/devnet.sh` runs the public demo on devnet, and with `--sandbox` on Vibed's own sandbox. The settings of the card service are listed in `apps/card-service/.env.example`. The website can also send browser notices when `PUSH_KEY` and `PUSH_CONTACT` are set (see `apps/web/lib/push.ts`). They are off in the public demo and have not been tried with a real push service.

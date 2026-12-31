@@ -1,6 +1,6 @@
 // A notice brings no content, so this is all that it can say.
 self.addEventListener("push", (event) => {
-  event.waitUntil(self.registration.showNotification("There is something new for you in Nenos", { tag: "nenos" }));
+  event.waitUntil(self.registration.showNotification("There is something new for you in Nenos", { tag: "nenos", renotify: true }));
 });
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();

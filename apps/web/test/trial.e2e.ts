@@ -2,11 +2,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
+import { generateKeyPairSigner } from "@solana/kit";
 import type { Page } from "playwright-core";
 import { CHANGE, cents, startSite, type Site } from "./site.ts";
 
 let on: Site;
-before(async () => { on = await startSite(1400, { companies: 4 }); }, { timeout: 170_000 });
+before(async () => { on = await startSite(1400, { companies: 5 }); }, { timeout: 170_000 });
 after(async () => {
   await on?.stop();
   assert.deepEqual(on?.blocked, [], "the security policy stopped something on our own pages");
@@ -153,6 +154,34 @@ describe("the trial", { concurrency: true }, () => {
     await bar.getByRole("button", { name: "Open the request as Maya" }).click();
     await page.getByRole("button", { name: "Decline" }).click();
     await bar.getByText("People change too.").waitFor();
+  });
+  test("a real person who takes a seat by invite is not told to look for test keys", { timeout: 150_000 }, async () => {
+    const { page, bar } = await begin("198.51.100.3");
+    await bar.getByRole("button", { name: "Priya" }).click();
+    await page.getByRole("link", { name: /^Test engineer/ }).click();
+    await page.getByRole("button", { name: "Make an invite link" }).click();
+    const link = await page.locator("code", { hasText: "/invite/" }).innerText();
+    const noor = await on.enter("Noor", await generateKeyPairSigner());
+    await noor.goto(link);
+    await noor.getByRole("heading", { name: "Join a test company" }).waitFor();
+    await noor.getByLabel("Your name").fill("Noor Aziz");
+    await noor.getByRole("button", { name: "Send my name and address" }).click();
+    await noor.getByRole("heading", { name: "One step left" }).waitFor();
+    await page.reload();
+    await page.getByRole("heading", { name: "Someone answered the invite" }).waitFor();
+    await page.getByRole("button", { name: "Place someone" }).click();
+    await page.getByLabel("confirmed this whole address").check();
+    await page.getByRole("button", { name: "Sign and place" }).click();
+    await page.getByRole("link", { name: "Remove Noor Aziz" }).waitFor(CHANGE);
+    await noor.goto(link);
+    await noor.getByText("You now hold a test seat at a test company.").waitFor();
+    await noor.getByRole("link", { name: "Open my card" }).click();
+    await noor.getByRole("heading", { name: "Order your virtual card" }).waitFor();
+    await noor.reload();
+    // The field opens once the page is live, and by then the bar would be there.
+    await noor.getByLabel("First amount on the card").fill("20");
+    assert.equal(await noor.getByRole("region", { name: "Test wallet" }).count(), 0);
+    assert.equal(await noor.getByText("only that tab has the test keys").count(), 0);
   });
 });
 

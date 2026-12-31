@@ -9,8 +9,8 @@ const DOES: [string, string][] = [
   ["One account, many budgets", "The company's USDC stays in one account. Teams and people get monthly limits that branch out from it, up to eight levels deep."],
   ["A virtual card for each person", "Everyone loads their own card, inside their limit. It works online, and standard cards can be added to a phone wallet."],
   ["The right person signs", "Small loads need nobody else. A larger one goes to the first person above who may sign for that much."],
-  ["Limits belong to the seat", "People join, move and leave. The seat keeps its limit, its number and what was loaded this month, so the rest of the team carries on."],
-  ["You see what is at risk", "One figure adds up what is on cards and what can still leave the account this month. Any card can be frozen by the people above it."],
+  ["Limits belong to the seat", "People join, move and leave, or stay until a set date. The seat keeps its limit, its number and what was loaded this month, so the team carries on."],
+  ["You see what is at risk", "One figure adds up what is on cards and what can still leave the account this month. People can freeze their own card, and managers any card below them."],
   ["You can leave without us", "The owner takes the money out with their own wallet, straight from Solana. Our website is not needed for that, and cannot do it."],
 ];
 
@@ -53,7 +53,7 @@ export function Landing() {
             <li>We cannot pull money back off a card.</li>
             <li>We cannot prove that a payment address belongs to Vibed.</li>
           </ul>
-          <p><Link href="/proof">Check everything else yourself</Link></p>
+          <p><Link href="/proof">See what was tested, and check it yourself</Link></p>
         </div>
         <div className="own"><h2>Already have a seat?</h2><SignIn /></div>
       </section>

@@ -11,7 +11,7 @@ import { Purchases, type Of } from "../../../../components/purchases.tsx";
 import { Repeating } from "../../../../components/repeating.tsx";
 import { SeatTools } from "../../../../components/seat-tools.tsx";
 import { Shell } from "../../../../components/shell.tsx";
-import { inviteTo } from "../../../../lib/invite.ts";
+import { inviteTo, mayInvite } from "../../../../lib/invite.ts";
 import { openRemovals } from "../../../../lib/removal.ts";
 import { isAbove, limitsOf, manages, placesFor, type Seat } from "../../../../lib/company.ts";
 import { getNames } from "../../../../lib/db.ts";
@@ -65,7 +65,7 @@ export default async function SeatPage({ params, searchParams }: { params: Promi
 
       <div className="split">
         <div className="stack">
-          {above && !seat.holder && <Invite org={org} seat={seat.id} title={seat.title} sent={sent && { name: sent.name, until: new Date(sent.ends).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" }) }} />}
+          {above && !seat.holder && seat.open && mayInvite(org) && <Invite org={org} seat={seat.id} title={seat.title} sent={sent && { name: sent.name, until: new Date(sent.ends).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" }) }} />}
           <section className="panel">
             <h2>{dollars(seat.left)} can still be loaded this month</h2>
             <Limits rows={limitsOf(company, seat)} />

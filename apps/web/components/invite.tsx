@@ -29,8 +29,8 @@ export function Invite({ org, seat, title, sent }: { org: string; seat: number; 
   const end = () => run(() => endInvite(org, seat), () => setLink(""));
   return (
     <section className="panel">
-      <h2>{sent?.name ? `${sent.name} answered the invite` : "Invite someone to this seat"}</h2>
-      {sent?.name ? <p>Press “Place someone”. Their name and address are filled in. Compare the whole address with them before you sign, because anyone who had the link could have answered.</p>
+      <h2>{sent?.name ? "Someone answered the invite" : "Invite someone to this seat"}</h2>
+      {sent?.name ? <p>They wrote the name “{sent.name}”. Anyone who had the link could have written it. Press “Place someone”: the name and address are filled in. Call a number you already have, and compare the whole address before you sign.</p>
         : sent && link ? <><Copy label="Link for one person" text={link} /><p className="muted">Send it to them. It is shown only now, works once, and ends on {sent.until}. It gives no access: you still compare their address and sign.</p></>
         : sent ? <p>A link is out and nobody has answered yet. It ends on {sent.until}.</p>
         : <p>They open a link, sign in with their own wallet and write their name. Then you compare the address with them and sign. Nobody has to copy an address.</p>}

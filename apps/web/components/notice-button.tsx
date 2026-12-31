@@ -38,7 +38,7 @@ export function NoticeButton({ org, publicKey, on: wasOn }: { org: string; publi
   return (
     <section className="panel">
       <h2>Notices</h2>
-      <p>{on ? "This browser tells you when a request waits for you or your load has arrived." : "This browser can tell you when a request waits for you or your load has arrived."} The notice says only that there is something new.</p>
+      <p>{on ? "This browser tells you when a request waits for you, or your own load has arrived, failed or been declined." : "This browser can tell you when a request waits for you, or your own load has arrived, failed or been declined."} The notice says only that there is something new.</p>
       <div className="row"><button className="button" disabled={busy} onClick={async () => {
         setBusy(true);
         setError(await (on ? stop() : start()).catch(() => "Your browser could not do this. Try again in a moment.") ?? "");

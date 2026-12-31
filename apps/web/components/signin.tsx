@@ -39,7 +39,7 @@ export function SignIn() {
           <img src={w.icon} alt="" width={20} height={20} />{busy === w.name ? "Waiting for your wallet" : `Sign in with ${w.name}`}
         </button>
       ))}
-      {wallets?.length === 0 && <p>No Solana wallet was found in this browser. Install one, such as Phantom or Solflare, then reload this page.</p>}
+      {wallets?.length === 0 && <p>No Solana wallet was found in this browser. Install one, such as Phantom or Solflare, then reload this page. On a phone, open this page in your wallet’s own browser.</p>}
       {error && <p className="bad" role="alert">{error}</p>}
       <p className="muted">Signing in is a message, not a payment. It moves nothing.</p>
     </div>

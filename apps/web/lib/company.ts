@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { address, fetchEncodedAccounts, isAddress, type Address, type Base58EncodedBytes } from "@solana/kit";
 import { connect, findSeatPda, findUsdcAccount, getOrgDecoder, getSeatDecoder, MAX_LEVELS, monthOf, NENOS_PROGRAM_ADDRESS, timeOver } from "@nenos/client";
+import { manages } from "./above.ts";
 import { getNames, getOpenRemovals } from "./db.ts";
 import { min } from "./money.ts";
 import { share } from "./share.ts";
@@ -99,7 +100,7 @@ export const short = (key: string) => `${key.slice(0, 4)}…${key.slice(-4)}`;
 /** The wallet holds an open managing seat strictly above this one. The owner uses the owner tool instead. */
 export const isAbove = (company: Company, wallet: string, seatId: number) =>
   company.seats[seatId].path.slice(1).some((id) => manages(company.seats[id], wallet));
-export const manages = (seat: Seat, wallet: string) => seat.holder === wallet && seat.canManage && seat.open && !seat.leaving;
+export { manages };
 /** The nearest open managing seat above that may sign for this total. The card service decides again before anything is signed. */
 export const approverOf = (company: Company, seatId: number, total: bigint) => {
   const path = company.seats[seatId].path.map((id) => company.seats[id]);

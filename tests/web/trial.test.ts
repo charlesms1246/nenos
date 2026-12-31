@@ -18,7 +18,7 @@ const actionId = (name: string) => Object.entries(manifest).find(([, a]) => a.ex
 let north: Awaited<ReturnType<typeof startNorthwind>>, demo: Awaited<ReturnType<typeof startDemo>>, web: ChildProcess;
 before(async () => {
   north = await startNorthwind({ shift: SHIFT, fast: true, empty: true });
-  demo = await startDemo(north.local, 2, 4050 + SHIFT);
+  demo = await startDemo(north.local, 3, 4050 + SHIFT);
   web = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", `${3190 + SHIFT}`, "-H", "127.0.0.1"], { cwd: app, env: { ...process.env, ...north.env, ...demo.env, PUSH_KEY: Buffer.alloc(32, 7).toString("base64url"), PUSH_CONTACT: "https://nenos.example" } });
   let output = "";
   await new Promise<void>((ready, fail) => {
@@ -88,6 +88,31 @@ test("two visitors get different companies and keys, and neither can see, sign i
   assert.ok((await act("finishSignIn", [other, await signText(priya, other)])).answer.error);
   // The only thing the site tells about A's company without a sign-in.
   assert.deepEqual(await (await fetch(`${site}/demo/step?org=${a.org}`)).json(), { step: 0 });
+});
+
+test("an invite in the trial comes only from a company that we made, and carries none of its words", async () => {
+  const enter = async (who: any) => {
+    const { message } = (await act("startSignIn", [who.address])).answer.ok;
+    return (await act("finishSignIn", [message, await signText(who, message)])).headers.get("set-cookie")!.split(";")[0]!;
+  };
+  // Northwind stands for a company that a visitor made.
+  const own = north.people.get("Priya")!;
+  assert.match((await act("invite", [north.org, 1], { cookie: await enter(own) })).answer.error, /only the test companies that we made/);
+
+  const world = (await act("takeDemo", [], { "x-forwarded-for": "192.0.2.3" })).answer.ok;
+  const priya = await kit.createKeyPairSignerFromPrivateKeyBytes(new Uint8Array(Buffer.from(world.people[0].key, "base64")));
+  const cookie = await enter(priya);
+  const change = { kind: "createSeat", parent: 0, limit: "10", signMax: "0", canManage: false };
+  const made = (await act("startChange", [world.org, change], { cookie })).answer.ok;
+  const tx = await kit.partiallySignTransaction([priya.keyPair], kit.getTransactionDecoder().decode(Buffer.from(made.tx, "base64")));
+  const signed = Buffer.from(kit.getTransactionEncoder().encode(tx)).toString("base64");
+  assert.ok(!(await act("submitChange", [world.org, change, made.id, signed, "Winner, go to evil.example"], { cookie })).answer.error);
+  // A made-up company has seats 0 to 6.
+  const secret = (await act("invite", [world.org, 7], { cookie })).answer.ok;
+  assert.match(await (await fetch(`${site}/${world.org}/seats/7`, { headers: { cookie } })).text(), /evil\.example/);
+  const page = await (await fetch(`${site}/invite/${secret}`)).text();
+  assert.match(page, /Join a test company/);
+  assert.ok(!/evil\.example|Northwind/.test(page), "typed words reached the invite page");
 });
 
 test("another website cannot take a company or act for a visitor", async () => {

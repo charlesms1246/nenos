@@ -26,11 +26,13 @@ export function authorization({ publicKey, contact, key }: PushKey, address: str
   return `vapid t=${text}.${base64url(sign("sha256", Buffer.from(text), { key, dsaEncoding: "ieee-p1363" }))}, k=${publicKey}`;
 }
 
-/** A browser gives us this address, so it can be anything. Push services have names and use the normal port. */
+/** Chrome and most others, Firefox, Safari, Edge. Any other name could be one that never answers and holds up every lookup of this server. */
+const SERVICES = /^(fcm\.googleapis\.com|([\w.-]+\.)?push\.services\.mozilla\.com|[\w.-]+\.push\.apple\.com|[\w.-]+\.notify\.windows\.com)$/;
+/** A browser gives us this address, so it can be anything. */
 export function goodAddress(address: unknown): address is string {
   if (typeof address !== "string" || address.length > 1000 || !URL.canParse(address)) return false;
   const { protocol, hostname, port, username, password } = new URL(address);
-  return protocol === "https:" && port === "" && username === "" && password === "" && hostname.includes(".") && !hostname.startsWith("[") && !isIP(hostname);
+  return protocol === "https:" && port === "" && username === "" && password === "" && SERVICES.test(hostname);
 }
 
 const v4 = new BlockList(), v6 = new BlockList(), v6Special = new BlockList();
