@@ -93,6 +93,7 @@ export const DEFAULTS = {
   account_paused: false,
   revoked_keys: [], // whole keys, without "Bearer"
   list_shows_address: false,
+  no_addresses: false, // as Vibed's own sandbox: every payment has the same text instead of an address
   rate_limit_at: "order", // or "create"
   paid_ms: 200, // paid -> processing
   load_ms: 500, // processing -> final
@@ -543,6 +544,7 @@ export async function startFakeVibed({ port = 4010, settings = {} } = {}) {
     const saved = key && S.idem.get(key);
     if (saved && saved.at > now() - 24 * HOUR) return { status: 200, body: saved.body };
     const body = structuredClone({ ...run({ id, query, body: parse(raw) }), livemode: false });
+    if (S.settings.no_addresses && body.pay_address) body.pay_address = "SANDBOX-no-real-address";
     if (key) S.idem.set(key, { at: now(), body });
     return { status: 200, body };
   }

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
+import { isAddress, isOffCurveAddress } from "@solana/kit";
 import { startFakeVibed } from "../../../tests/fake-vibed/server.mjs";
 import { fromBase, toBase } from "../src/money.ts";
 import { checkPayment, quote, Vibed, VibedError } from "../src/vibed.ts";
@@ -30,6 +31,14 @@ test("a top-up is paid, completes and reaches the card", async () => {
   await fake.control("/advance", { seconds: 120 });
   assert.equal((await vibed.payment(pay.id)).status, "completed");
   assert.equal((await vibed.card(id)).balance, toBase("100"));
+});
+
+test("the sandbox gives no address: each payment gets one of its own, the same each time", async () => {
+  await fake.control("/settings", { no_addresses: true });
+  const [a, b] = [(await newCard("online", "5")).pay, (await newCard("online", "5")).pay];
+  assert.ok(isAddress(a.payAddress!) && !isOffCurveAddress(a.payAddress! as any));
+  assert.notEqual(a.payAddress, b.payAddress);
+  assert.equal((await vibed.payment(a.id)).payAddress, a.payAddress);
 });
 
 test("a falsified price is refused", async () => {

@@ -23,7 +23,7 @@ export default async function Layout({ children }: { children: React.ReactNode }
         <footer>
           {/* Said only once the site really runs against the sandbox. */}
           <p>{process.env.VIBED_SANDBOX === "1"
-            ? "The virtual cards come from Vibed's sandbox, where a test call settles each payment."
+            ? "The virtual cards come from Vibed's sandbox, which gives no Solana address. Test money goes to an address we make up, and a test call tells Vibed that it was paid."
             : "The virtual cards here come from a stand-in for Vibed, not from Vibed itself."}</p>
           <p><Link href="/check">Check an employee ID</Link></p>
         </footer>

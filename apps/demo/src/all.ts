@@ -11,6 +11,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { createQueue } from "./queue.ts";
 
 const need = (name: string) => {
   const value = process.env[name];
@@ -64,13 +65,17 @@ async function start(name: string, args: string[], env: Record<string, string>, 
 
 const chain = { SOLANA_RPC_URL: need("SOLANA_RPC_URL"), USDC_MINT: need("USDC_MINT") };
 const vibed = real
-  ? { VIBED_BASE_URL: need("VIBED_BASE_URL"), VIBED_API_KEY: need("VIBED_API_KEY") }
+  ? { VIBED_BASE_URL: `http://127.0.0.1:${at.vibed}`, VIBED_API_KEY: need("VIBED_API_KEY") }
   : { VIBED_BASE_URL: `http://127.0.0.1:${at.vibed}/api/v1`, VIBED_API_KEY: "vbd_test_standin" };
 const [cards, demo] = [`http://127.0.0.1:${at.cards}`, `http://127.0.0.1:${at.demo}`];
 const DEMO_TOKEN = randomBytes(32).toString("hex");
 const port = process.env.PORT ?? "3000";
 try {
-  if (!real) {
+  if (real) {
+    const queue = createQueue(need("VIBED_BASE_URL"));
+    await new Promise<void>((done, fail) => queue.once("error", fail).listen(at.vibed, "127.0.0.1", done));
+    queue.unref();
+  } else {
     await start("stand-in for Vibed", [file("tests/fake-vibed/server.mjs")], { FAKE_VIBED_PORT: `${at.vibed}` }, `http://127.0.0.1:${at.vibed}/`);
     await fetch(`http://127.0.0.1:${at.vibed}/__control/settings`, { method: "POST", body: JSON.stringify({ activation_ms: 2000 }) });
   }

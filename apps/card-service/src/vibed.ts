@@ -1,3 +1,5 @@
+import { createHash, createPrivateKey, createPublicKey } from "node:crypto";
+import { getAddressDecoder } from "@solana/kit";
 import { fromBase, parseExact, percentOf, toBase } from "./money.ts";
 
 export type CardType = "standard" | "online";
@@ -56,6 +58,16 @@ const text = (v: unknown): string | null => (typeof v === "string" && v !== "" ?
 
 const STATUSES = new Set(["waiting", "paid", "processing", "completed", "failed", "expired", "underpaid"]);
 
+/**
+ * Vibed's sandbox gives no Solana address, so test money goes to one made from the payment's id, the same each time it is asked for.
+ * Anyone could work out its key: only for money that is worth nothing.
+ */
+function sandboxAddress(id: string): string {
+  const seed = createHash("sha256").update(`nenos sandbox payment ${id}`).digest();
+  const key = createPrivateKey({ key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]), format: "der", type: "pkcs8" });
+  return getAddressDecoder().decode(createPublicKey(key).export({ format: "der", type: "spki" }).subarray(-32));
+}
+
 function payment(j: any): Payment {
   if (!text(j.id) || !STATUSES.has(j.status)) throw new Error("unexpected payment from Vibed");
   if (j.pay_currency !== undefined && j.pay_currency !== "USDC") throw new Error("payment is not in USDC");
@@ -67,7 +79,7 @@ function payment(j: any): Payment {
     cardId: text(j.card_id),
     amount: money(j.amount_usd),
     payAmount: money(j.pay_amount),
-    payAddress: text(j.pay_address),
+    payAddress: j.livemode === false && j.pay_address === "SANDBOX-no-real-address" ? sandboxAddress(j.id) : text(j.pay_address),
     received: money(j.received_usdc),
     expiresAt: text(j.expires_at) ? Date.parse(j.expires_at) : null,
   };

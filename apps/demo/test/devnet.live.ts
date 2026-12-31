@@ -1,8 +1,10 @@
 // One whole company on devnet: made, five cards loaded, then emptied by its owner with no server of ours running.
-// Before that, one load at the full depth of 8 levels. Vibed is the stand-in here. Costs about 0.06 test SOL. Needs `npm run devnet` in apps/card-service first.
+// With VIBED_API_KEY and VIBED_BASE_URL set, Vibed's own sandbox is used.
+// Before that, one load at the full depth of 8 levels. Vibed is a stand-in otherwise. Costs about 0.06 test SOL. Needs `npm run devnet` in apps/card-service first.
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -14,6 +16,7 @@ import {
 import { connect, createSeat, fetchMaybeConfig, fetchSeatPath, findConfigPda, findOrgPda, findUsdcAccount, getCreateOrgInstructionAsync, setHolder } from "@nenos/client";
 import { startFakeVibed } from "../../../tests/fake-vibed/server.mjs";
 import { giveMoney } from "@nenos/card-service/test-money";
+import { createQueue } from "../src/queue.ts";
 import { send } from "../src/send.ts";
 import { makeWorld } from "../src/world.ts";
 
@@ -22,8 +25,10 @@ const url = process.env.SOLANA_RPC_URL ?? "https://api.devnet.solana.com";
 const mint = "AE4KE6UtQam7D9Z82vqsa2b5cCY83DcBtGsqkLiuhVRe" as Address;
 const [API, dir] = [4650, mkdtempSync(join(tmpdir(), "nenos-devnet-"))];
 let service: ChildProcess | undefined;
+let queue: ReturnType<typeof createQueue> | undefined;
+let vibed = { url: process.env.VIBED_BASE_URL!, key: process.env.VIBED_API_KEY! };
 let fake: Awaited<ReturnType<typeof startFakeVibed>> | undefined;
-after(async () => { service?.kill(); await fake?.close().catch(() => {}); rmSync(dir, { recursive: true, force: true }); });
+after(async () => { service?.kill(); queue?.close(); queue?.closeAllConnections(); await fake?.close().catch(() => {}); rmSync(dir, { recursive: true, force: true }); });
 
 const rpc = connect(url);
 const api = `http://127.0.0.1:${API}`;
@@ -35,11 +40,18 @@ before(async () => {
   const config = await fetchMaybeConfig(rpc, (await findConfigPda())[0]);
   assert.ok(config.exists && config.data.signer === signer.address, "devnet is not set up");
 
-  fake = await startFakeVibed({ port: 0 });
-  await fake.control("/settings", { activation_ms: 1000 });
+  if (!process.env.VIBED_API_KEY) {
+    fake = await startFakeVibed({ port: 0 });
+    await fake.control("/settings", { activation_ms: 1000 });
+    vibed = { url: fake.url, key: "vbd_test_local" };
+  } else {
+    queue = createQueue(vibed.url);
+    await new Promise<void>((done) => queue!.listen(0, "127.0.0.1", done));
+    vibed.url = `http://127.0.0.1:${(queue.address() as AddressInfo).port}`;
+  }
   service = spawn(process.execPath, [file("apps/card-service/src/main.ts")], {
     env: {
-      PATH: process.env.PATH!, VIBED_BASE_URL: fake.url, VIBED_API_KEY: "vbd_test_local", VIBED_WEBHOOK_SECRET: "whsec_fake", PARTNER_FEE_BPS: "100", SOLANA_RPC_URL: url,
+      PATH: process.env.PATH!, VIBED_BASE_URL: vibed.url, VIBED_API_KEY: vibed.key, VIBED_WEBHOOK_SECRET: "whsec_fake", PARTNER_FEE_BPS: process.env.PARTNER_FEE_BPS ?? "100", SOLANA_RPC_URL: url,
       USDC_MINT: mint, SIGNER_KEY_FILE: file("keys/devnet-service.json"), DATABASE_FILE: join(dir, "cards.db"), SITE_NAME: "Nenos (test money)", PORT: `${API}`,
     },
   });
@@ -93,13 +105,13 @@ test("a load through 8 levels fits and lands on devnet", { timeout: 200_000 }, a
 
 test("a company works on devnet, and its owner can leave without us", { timeout: 400_000 }, async () => {
   const started = Date.now();
-  const world = await makeWorld({ rpc, bank, mint, api, vibed: fake!.url, vibedKey: "vbd_test_local" }).catch((e) => { throw new Error(`${e.message}\n${log}`); });
+  const world = await makeWorld({ rpc, bank, mint, api, vibed: vibed.url, vibedKey: vibed.key }).catch((e) => { throw new Error(`${e.message}\n${log}`); });
   console.log(`${world.org} made in ${Math.round((Date.now() - started) / 1000)} s`);
   const [sam, maya, top] = await fetchSeatPath(rpc, world.org, 2);
   assert.ok(sam!.spent > 0n && maya!.spent > sam!.spent && top!.spent > maya!.spent);
 
   service!.kill();
-  await fake!.close();
+  await fake?.close();
   const seed = Buffer.from(world.owner.key, "base64");
   const owner = await createKeyPairSignerFromPrivateKeyBytes(seed);
   writeFileSync(join(dir, "owner.json"), JSON.stringify([...seed, ...getAddressEncoder().encode(owner.address)]), { mode: 0o600 });
