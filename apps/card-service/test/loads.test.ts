@@ -148,6 +148,19 @@ test("crash: saved but not sent. A new process sends the same transaction", asyn
   assert.equal(await vault(), "2896");
 });
 
+test("sending again what the node already has is not news", async () => {
+  await c.card();
+  c.net.lose = true;
+  await tap(c, "r1", "100");
+  await c.restart({ chain: { ...c.chain, send: async () => { throw new Error("already processed"); } } }).sweep();
+  assert.equal(state("r1"), "sent");
+  assert.deepEqual(c.pages, []);
+  c.net.lose = false;
+  await settle();
+  await settle();
+  assert.equal(state("r1"), "completed");
+});
+
 test("a transaction that died is rebuilt with the same payment", async () => {
   await c.card();
   c.net.lose = true;

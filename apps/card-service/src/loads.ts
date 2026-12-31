@@ -326,7 +326,7 @@ export class Loads {
         const outcome = await chain.outcome(payAddress, r.lastValidHeight!);
         if (outcome === "landed") store.move(r.id, "sent", "landed");
         else if (outcome === "dead") store.move(r.id, "sent", "quoted", { signature: null });
-        else await chain.send(r.tx!);
+        else await chain.send(r.tx!).catch(() => {}); // refused when the node already has it. The outcome is what counts
         return;
       }
 
