@@ -3,6 +3,7 @@
 //   SOLANA_RPC_URL, USDC_MINT      devnet
 //   SIGNER_KEY, DEMO_KEY           the contents of the two key files
 //   VIBED_API_KEY, VIBED_BASE_URL  a test key. Left out: the stand-in
+//   TRUSTED_PROXIES                how many proxies stand in front of the website. 1 on most hosts. Needed to tell visitors apart
 //   DATA                           a folder that is kept. PORT: where the website listens
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -80,7 +81,7 @@ try {
   }, demo);
   await start("website", ["node_modules/next/dist/bin/next", "start", "-H", process.env.HOST ?? "0.0.0.0", "-p", port], {
     SOLANA_RPC_URL: chain.SOLANA_RPC_URL, NENOS_MINT: chain.USDC_MINT, SOLANA_CLUSTER: "devnet", CARD_SERVICE_URL: cards, DEMO_URL: demo, DEMO_TOKEN,
-    NENOS_WEB_DB: join(data, "web.db"), ...(!real && { VIBED_STANDIN: "1" }),
+    NENOS_WEB_DB: join(data, "web.db"), TRUSTED_PROXIES: process.env.TRUSTED_PROXIES ?? "1", ...(!real && { VIBED_STANDIN: "1" }),
   }, `http://127.0.0.1:${port}/`, file("apps/web"));
 } catch (e) {
   console.error((e as Error).message);

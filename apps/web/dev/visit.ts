@@ -1,0 +1,50 @@
+// Plays the trial on a running site, as a visitor would, and says how long each step took. For checking a new host.
+//   CHROMIUM=<browser> node dev/visit.ts <address of the site>
+import { chromium } from "playwright-core";
+
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+const page = await browser.newPage();
+page.setDefaultTimeout(150_000);
+let since = Date.now();
+const done = (what: string) => {
+  console.log(`${String(Math.round((Date.now() - since) / 100) / 10).padStart(6)} s  ${what}`);
+  since = Date.now();
+};
+const bar = page.getByRole("region", { name: "Test wallet" });
+const press = (name: string) => page.getByRole("button", { name }).click();
+try {
+  await page.goto(process.argv[2]!);
+  done("home page");
+  await press("Try it with test money");
+  await bar.getByRole("button", { name: "Open Maya's seat" }).click();
+  await page.getByRole("link", { name: "Remove Maya Lindqvist" }).click();
+  done("company opened");
+  await press("Sign and stop their loads");
+  await page.getByRole("button", { name: "Sign and empty the seat" }).waitFor();
+  done("Maya's card frozen");
+  await press("Sign and empty the seat");
+  await page.getByRole("heading", { name: "The seat was emptied" }).waitFor();
+  done("Maya's seat emptied");
+  await press("Empty 1 seat");
+  await press("Keep everyone listed and finish");
+  await bar.getByRole("button", { name: "Open Sam's card as Sam" }).click();
+  done("Dario's seat emptied");
+  await page.getByLabel("Amount to put on the card").fill("50");
+  await press("See the full price");
+  await press("Sign and load");
+  const link = page.getByRole("link", { name: "See it on Solana" });
+  await link.waitFor();
+  await bar.getByRole("button", { name: "Open the empty seat as Priya" }).waitFor();
+  done(`Sam's $50 arrived: ${await link.getAttribute("href")}`);
+  await bar.getByRole("button", { name: "Open the empty seat as Priya" }).click();
+  await press("Place someone");
+  await press("Fill in Leo Marchetti");
+  await page.getByLabel("confirmed this whole address").check();
+  await press("Sign and place");
+  await bar.getByText("That was it.").waitFor();
+  done("Leo placed");
+} catch (error) {
+  console.error((error as Error).message, "\n", (await page.locator("main").innerText().catch(() => "")).slice(0, 1500));
+  process.exitCode = 1;
+}
+await browser.close();
