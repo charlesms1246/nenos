@@ -34,11 +34,13 @@ for (const seed of SEEDS) {
     await w.fund(giver.address, 10n ** 12n);
 
     // The model. Its months come from the calendar, not from the program.
-    const seats = new Map([[0, { parent: null, holder: crowd[0].address, seq: 1, limit: 400n, sign: 200n, manage: true, active: true, spent: 0n, month: null }]]);
+    const seats = new Map([[0, { parent: null, holder: crowd[0].address, seq: 1, limit: 400n, sign: 200n, manage: true, active: true, until: 0, spent: 0n, month: null }]]);
     const loads = [];
     const books = new Map(); // "seat/month" -> { net, highest limit }
     let vault = w.tokens(org.vault);
     let time = Date.parse("2027-01-25T00:00:00Z") / 1000;
+    const inTime = (s) => !s.until || time < s.until;
+    const someEnd = () => time + r.int(12 * 24 * 3600) - 24 * 3600; // sometimes in the past
     const month = () => new Date(time * 1000).toISOString().slice(0, 7);
     const up = (id) => { const ids = []; for (let i = id; i !== null; i = seats.get(i).parent) ids.push(i); return ids; };
     const book = (id, m) => {
@@ -62,15 +64,17 @@ for (const seed of SEEDS) {
         const terms = { limit: BigInt(r.int(500)), sign_max: BigInt(r.int(300)), can_manage: r.chance(0.7) };
         const { id, ix } = await w.createSeatIx(org, parent, by, terms, { path: await addresses(ids), index });
         const claim = seats.get(ids[index]);
-        const allowed = ids.length < 8 && ids.every((i) => seats.get(i).active) && seats.get(parent).manage && (by === org.owner || (claim.holder === by.address && claim.manage));
+        const allowed = ids.length < 8 && ids.every((i) => seats.get(i).active) && seats.get(parent).manage && (by === org.owner || (claim.holder === by.address && claim.manage && inTime(claim)));
         const res = await w.send(ix);
         tally("create", res.ok);
         assert.equal(res.ok, allowed, `create: ${res.error}`);
-        if (res.ok) seats.set(id, { parent, holder: ZERO, seq: 0, limit: terms.limit, sign: terms.sign_max, manage: terms.can_manage, active: true, spent: 0n, month: null });
+        if (res.ok) seats.set(id, { parent, holder: ZERO, seq: 0, limit: terms.limit, sign: terms.sign_max, manage: terms.can_manage, active: true, until: 0, spent: 0n, month: null });
       },
       async holder() {
         const id = anyId(), by = r.pick(crowd), who = r.chance(0.3) ? ZERO : r.pick(crowd).address;
-        await edit("holder", id, by, (path, index) => w.setHolderIx(org, id, by, who, { path, index }), (s) => { s.holder = who; if (who !== ZERO) s.seq++; });
+        const until = r.chance(0.4) ? someEnd() : 0;
+        await edit("holder", id, by, (path, index) => w.setHolderIx(org, id, by, who, { path, index, args: { until } }), (s) => { s.holder = who; s.until = until; if (who !== ZERO) s.seq++; },
+          () => !until || (who !== ZERO && until > time));
       },
       async terms() {
         const id = anyId(), by = r.pick(crowd), c = {};
@@ -78,9 +82,10 @@ for (const seed of SEEDS) {
         if (r.chance(0.3)) c.sign_max = BigInt(r.int(300));
         if (r.chance(0.2)) c.can_manage = r.chance(0.7);
         if (r.chance(0.3)) c.active = r.chance(0.7);
+        if (r.chance(0.2)) c.until = r.chance(0.3) ? 0 : someEnd();
         await edit("terms", id, by, (path, index) => w.setTermsIx(org, id, by, c, { path, index }), (s) => {
-          s.limit = c.limit ?? s.limit; s.sign = c.sign_max ?? s.sign; s.manage = c.can_manage ?? s.manage; s.active = c.active ?? s.active;
-        });
+          s.limit = c.limit ?? s.limit; s.sign = c.sign_max ?? s.sign; s.manage = c.can_manage ?? s.manage; s.active = c.active ?? s.active; s.until = c.until ?? s.until;
+        }, (s) => c.until === undefined || (inTime(s) && (c.until === 0 || (s.holder !== ZERO && c.until > time))));
       },
       async move() {
         const id = anyId(), parent = anyId(), by = r.pick(crowd), to = up(parent), from = up(id).slice(1), index = r.int(to.length);
@@ -88,7 +93,7 @@ for (const seed of SEEDS) {
         const res = await w.send(await w.moveIx(org, id, parent, by, { to: await addresses(to), from: isOwner ? [] : await addresses(from), index }));
         const claim = seats.get(to[index]);
         const allowed = id !== 0 && !to.includes(id) && to.length < 8 && to.every((i) => seats.get(i).active) && seats.get(parent).manage
-          && (isOwner || (claim.holder === by.address && claim.manage && from.includes(to[index])));
+          && (isOwner || (claim.holder === by.address && claim.manage && inTime(claim) && from.includes(to[index])));
         tally("move", res.ok);
         assert.equal(res.ok, allowed, `move ${id} under ${parent}: ${res.error}`);
         if (res.ok) seats.get(id).parent = parent;
@@ -101,7 +106,7 @@ for (const seed of SEEDS) {
         const seq = r.chance(0.95) ? target.seq : target.seq + 1;
         const m = month();
         const allowed = amount > 0n && ids.length <= 8 && ids.every((i) => seats.get(i).active) && target.holder !== ZERO && seq === target.seq
-          && claim.holder === by.address && (index === 0 || claim.manage) && ids.slice(index).every((i) => amount <= seats.get(i).sign)
+          && claim.holder === by.address && inTime(target) && (index === 0 || (claim.manage && inTime(claim))) && ids.slice(index).every((i) => amount <= seats.get(i).sign)
           && ids.every((i) => { const s = seats.get(i); return (s.month === m ? s.spent : 0n) + amount <= s.limit; });
         const res = await w.load(org, id, amount, { by, index, seq, path: await addresses(ids) });
         tally("load", res.ok);
@@ -135,13 +140,13 @@ for (const seed of SEEDS) {
         w.setTime(time);
       },
     };
-    async function edit(name, id, by, make, apply) {
+    async function edit(name, id, by, make, apply, valid) {
       const above = up(id).slice(1), isOwner = by === org.owner;
       if (!isOwner && !above.length) return;
       const index = above.length ? r.int(above.length) : 0;
       const res = await w.send(await make(isOwner ? [] : await addresses(above), index));
       const claim = isOwner ? null : seats.get(above[index]);
-      const allowed = isOwner || (claim.holder === by.address && claim.manage && above.slice(index).every((i) => seats.get(i).active));
+      const allowed = valid(seats.get(id)) && (isOwner || (claim.holder === by.address && claim.manage && inTime(claim) && above.slice(index).every((i) => seats.get(i).active)));
       tally(name, res.ok);
       assert.equal(res.ok, allowed, `${name} on ${id}: ${res.error}`);
       if (res.ok) apply(seats.get(id));
@@ -155,7 +160,7 @@ for (const seed of SEEDS) {
       assert.equal(w.tokens(org.vault), vault);
       for (const [id, s] of seats) {
         const c = await w.seat(org, id);
-        assert.deepEqual([c.spent, c.limit, c.sign_max, c.holder, c.holder_seq, c.can_manage, c.active], [s.spent, s.limit, s.sign, s.holder, s.seq, s.manage, s.active], `step ${step}: seat ${id}`);
+        assert.deepEqual([c.spent, c.limit, c.sign_max, c.holder, c.holder_seq, c.can_manage, c.active, Number(c.until)], [s.spent, s.limit, s.sign, s.holder, s.seq, s.manage, s.active, s.until], `step ${step}: seat ${id}`);
         if (id) assert.equal(c.parent, s.parent);
       }
     }

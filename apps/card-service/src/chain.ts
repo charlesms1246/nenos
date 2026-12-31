@@ -8,7 +8,7 @@ import {
 } from "@solana/kit";
 import {
   decodeLoadRecord, fetchAllMaybeSeat, fetchAllSeat, fetchMaybeOrg, fetchOrg, fetchSeat, fetchSeatPath, findLoadRecordPda, findSeatPda, findUsdcAccount, getCloseLoadInstructionAsync, getLoadRecordDecoder, load,
-  LOAD_RECORD_DISCRIMINATOR, NENOS_PROGRAM_ADDRESS, returnLoad, TooDeep,
+  LOAD_RECORD_DISCRIMINATOR, NENOS_PROGRAM_ADDRESS, returnLoad, timeOver, TooDeep,
   type LoadRecord, type Org, type Seat,
 } from "@nenos/client";
 
@@ -70,6 +70,11 @@ export function glance(chain: Chain): Chain {
   return { ...chain, org: async (org) => (await look(org)).org, seatPath: async (org, seat) => pathIn((await look(org)).seats, seat) };
 }
 
+/** Our clock may run ahead of Solana's, and a leaver's card stays frozen for good. */
+const GRACE = 2 * 60_000;
+/** Someone whose time in the seat is over is gone, although the chain still names them. Everything here reads seats through this. */
+export const present = (seat: Seat, now = Date.now()): Seat => (timeOver(seat, now - GRACE) ? { ...seat, holder: address("11111111111111111111111111111111") } : seat);
+
 export function rpcChain(rpc: Rpc<SolanaRpcApi>, mint: Address): Chain {
   const commitment = "finalized";
   const recordAt = async (payAddress: Address, minContextSlot?: bigint) => {
@@ -81,19 +86,19 @@ export function rpcChain(rpc: Rpc<SolanaRpcApi>, mint: Address): Chain {
       const account = await fetchMaybeOrg(rpc, at, { commitment });
       return account.exists ? account.data : null;
     },
-    seat: async (org, seat) => (await fetchSeat(rpc, await findSeatPda(org, seat), { commitment })).data,
+    seat: async (org, seat) => present((await fetchSeat(rpc, await findSeatPda(org, seat), { commitment })).data),
     async someSeats(at) {
       const all = await Promise.all(at.map(({ org, seat }) => findSeatPda(org, seat)));
       const found: (Seat | null)[] = [];
       while (all.length) {
         const page = await fetchAllMaybeSeat(rpc, all.splice(0, 100), { commitment });
-        found.push(...page.map((s) => (s.exists ? s.data : null)));
+        found.push(...page.map((s) => (s.exists ? present(s.data) : null)));
       }
       return found;
     },
     async seatPath(org, seat) {
       try {
-        return await fetchSeatPath(rpc, org, seat);
+        return (await fetchSeatPath(rpc, org, seat)).map((s) => present(s));
       } catch (e) {
         if (!(e instanceof TooDeep)) throw e;
         return pathIn(await this.seats(org), seat);
@@ -108,7 +113,7 @@ export function rpcChain(rpc: Rpc<SolanaRpcApi>, mint: Address): Chain {
       const all = await Promise.all(Array.from({ length: data.nextSeat }, (_, id) => findSeatPda(at, id)));
       const pages: Address[][] = [];
       while (all.length) pages.push(all.splice(0, 100));
-      return (await Promise.all(pages.map((p) => fetchAllSeat(rpc, p, { commitment })))).flat().map((s) => s.data);
+      return (await Promise.all(pages.map((p) => fetchAllSeat(rpc, p, { commitment })))).flat().map((s) => present(s.data));
     },
     async record(payAddress) {
       const account = await recordAt(payAddress);

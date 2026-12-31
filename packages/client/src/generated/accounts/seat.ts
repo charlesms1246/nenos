@@ -21,6 +21,8 @@ import {
   getBooleanEncoder,
   getBytesDecoder,
   getBytesEncoder,
+  getI64Decoder,
+  getI64Encoder,
   getStructDecoder,
   getStructEncoder,
   getU16Decoder,
@@ -74,6 +76,8 @@ export type Seat = {
   canManage: boolean;
   active: boolean;
   bump: number;
+  /** From this second on the holder counts as gone. Zero means no end. The seats below go on. */
+  until: bigint;
 };
 
 export type SeatArgs = {
@@ -92,6 +96,8 @@ export type SeatArgs = {
   canManage: boolean;
   active: boolean;
   bump: number;
+  /** From this second on the holder counts as gone. Zero means no end. The seats below go on. */
+  until: number | bigint;
 };
 
 /** Gets the encoder for {@link SeatArgs} account data. */
@@ -111,6 +117,7 @@ export function getSeatEncoder(): FixedSizeEncoder<SeatArgs> {
       ["canManage", getBooleanEncoder()],
       ["active", getBooleanEncoder()],
       ["bump", getU8Encoder()],
+      ["until", getI64Encoder()],
     ]),
     (value) => ({ ...value, discriminator: SEAT_DISCRIMINATOR }),
   );
@@ -132,6 +139,7 @@ export function getSeatDecoder(): FixedSizeDecoder<Seat> {
     ["canManage", getBooleanDecoder()],
     ["active", getBooleanDecoder()],
     ["bump", getU8Decoder()],
+    ["until", getI64Decoder()],
   ]);
 }
 
@@ -210,5 +218,5 @@ export async function fetchAllMaybeSeat(
 }
 
 export function getSeatSize(): number {
-  return 111;
+  return 119;
 }

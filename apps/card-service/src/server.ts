@@ -43,6 +43,13 @@ function bool(v: unknown, what: string): boolean {
   return v;
 }
 const boolOrNull = (v: unknown, what: string) => (v === null || v === undefined ? null : bool(v, what));
+/** The second at which someone's time ends. Zero takes the end away. */
+function untilOrNull(v: unknown): bigint | null {
+  if (v === null || v === undefined) return null;
+  if (!Number.isSafeInteger(v) || (v as number) < 0) throw wrong("The last day");
+  if (v !== 0 && (v as number) * 1000 <= Date.now()) throw new Refused("The last day must not be in the past.", 400);
+  return BigInt(v as number);
+}
 function bytes(v: unknown, what: string): Uint8Array {
   if (typeof v !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(v)) throw wrong(what);
   return new Uint8Array(Buffer.from(v, "base64"));
@@ -73,11 +80,11 @@ function change(b: any): Change {
       };
     case "setHolder":
       if (b.holder === undefined) throw wrong("The wallet");
-      return { kind: b.kind, org: org(), seat: seatId(b.seat), holder: walletOrNull(b.holder) };
+      return { kind: b.kind, org: org(), seat: seatId(b.seat), holder: walletOrNull(b.holder), until: untilOrNull(b.until) };
     case "setTerms":
       return {
         kind: b.kind, org: org(), seat: seatId(b.seat), limit: usdOrNull(b.limit, "The limit"),
-        signMax: usdOrNull(b.signMax, "The signing limit"), canManage: boolOrNull(b.canManage, "canManage"), active: boolOrNull(b.active, "active"),
+        signMax: usdOrNull(b.signMax, "The signing limit"), canManage: boolOrNull(b.canManage, "canManage"), active: boolOrNull(b.active, "active"), until: untilOrNull(b.until),
       };
     case "moveSeat":
       return { kind: b.kind, org: org(), seat: seatId(b.seat), newParent: seatId(b.newParent) };

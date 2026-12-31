@@ -79,7 +79,7 @@ pub mod nenos {
         seat.can_manage = true;
         seat.active = true;
         seat.bump = ctx.bumps.seat;
-        seat.place(holder)
+        seat.place(holder, 0)
     }
 
     /// Remaining accounts: the parent's path. `signer_index` is the signer's
@@ -115,10 +115,11 @@ pub mod nenos {
     }
 
     /// Remaining accounts: the seats above, from the parent to seat 0. None for the owner.
-    /// A zero `holder` empties the seat.
+    /// A zero `holder` empties the seat. `until` is when their time ends, zero for no end.
     pub fn set_holder<'info>(
         ctx: Context<'info, EditSeat<'info>>,
         holder: Pubkey,
+        until: i64,
         signer_index: u8,
     ) -> Result<()> {
         let a = ctx.accounts;
@@ -129,7 +130,7 @@ pub mod nenos {
             signer_index,
             a.authority.key,
         )?;
-        a.seat.place(holder)
+        a.seat.place(holder, until)
     }
 
     /// Remaining accounts as in `set_holder`. Only the given fields change.
@@ -139,6 +140,7 @@ pub mod nenos {
         sign_max: Option<u64>,
         can_manage: Option<bool>,
         active: Option<bool>,
+        until: Option<i64>,
         signer_index: u8,
     ) -> Result<()> {
         let a = ctx.accounts;
@@ -154,6 +156,10 @@ pub mod nenos {
         seat.sign_max = sign_max.unwrap_or(seat.sign_max);
         seat.can_manage = can_manage.unwrap_or(seat.can_manage);
         seat.active = active.unwrap_or(seat.active);
+        if let Some(until) = until {
+            seat.require_in_time()?;
+            seat.set_until(until)?;
+        }
         Ok(())
     }
 
@@ -214,6 +220,7 @@ pub mod nenos {
             target.holder != Pubkey::default() && target.holder_seq == holder_seq,
             NenosError::HolderChanged
         );
+        target.require_in_time()?;
         if signer_index == 0 {
             require_keys_eq!(a.human.key(), target.holder, NenosError::NotAllowed);
         } else {

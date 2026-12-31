@@ -14,7 +14,7 @@ import {
   getCreateOrgInstructionAsync, getLoadRecordDecoder, getOrgDecoder, getSeatDecoder, NENOS_PROGRAM_ADDRESS, setHolder, type Seat,
 } from "@nenos/client";
 import { startFakeVibed } from "../../../tests/fake-vibed/server.mjs";
-import type { Chain } from "../src/chain.ts";
+import { present, type Chain } from "../src/chain.ts";
 import { Loads } from "../src/loads.ts";
 import { toBase } from "../src/money.ts";
 import { Store } from "../src/store.ts";
@@ -76,15 +76,15 @@ export async function company() {
   await run([await getCreateOrgInstructionAsync({ owner, payer: service, mint, orgId: 1n, limit: usd("5000"), signMax: usd("2000"), holder: EMPTY })], owner);
   await run([await createSeat({ ...byOwner, seatId: 1, parentPath: [0], limit: usd("1000"), signMax: usd("1000"), canManage: true })], owner);
   await run([await createSeat({ ...byOwner, seatId: 2, parentPath: [1, 0], limit: usd("600"), signMax: usd("150"), canManage: false })], owner);
-  const place = async (seatId: number, holder: Address) => run([await setHolder({ authority: owner, org, seatId, above: [], holder })], owner);
+  const place = async (seatId: number, holder: Address, until?: bigint) => run([await setHolder({ authority: owner, org, seatId, above: [], holder, until })], owner);
   await place(1, manager.address);
   await place(2, member.address);
   await setTokens(org, usd("3000"));
   await setTokens(service.address, usd("500"));
 
   // ---- the chain, with switches for things going wrong
-  const net = { lose: false, dead: false, sent: 0, age: 0 };
-  const seat = async (id: number, of = org): Promise<Seat> => getSeatDecoder().decode(read(await findSeatPda(of, id))!);
+  const net = { lose: false, dead: false, sent: 0, age: 0, now: () => clock };
+  const seat = async (id: number, of = org): Promise<Seat> => present(getSeatDecoder().decode(read(await findSeatPda(of, id))!), net.now());
   const record = async (payAddress: Address) => {
     const data = read((await findLoadRecordPda({ payAddress }))[0]);
     return data ? getLoadRecordDecoder().decode(data) : null;

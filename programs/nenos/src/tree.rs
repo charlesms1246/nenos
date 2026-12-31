@@ -42,13 +42,14 @@ pub fn require_active(path: &[Account<Seat>]) -> Result<()> {
     Ok(())
 }
 
-/// The signer holds `path[index]`, may manage, and is not in a closed branch.
+/// The signer holds `path[index]`, may manage, is still in time, and is not in a closed branch.
 pub fn require_manager(path: &[Account<Seat>], index: u8, signer: &Pubkey) -> Result<()> {
     let seat = path.get(index as usize).ok_or(NenosError::BadPath)?;
     require!(
         seat.holder == *signer && seat.can_manage,
         NenosError::NotAllowed
     );
+    seat.require_in_time()?;
     require_active(&path[index as usize..])
 }
 

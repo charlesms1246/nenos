@@ -68,7 +68,7 @@ export type LoadInstruction<
   TAccountConfig extends string | AccountMeta<string> = string,
   TAccountOrg extends string | AccountMeta<string> = string,
   TAccountMint extends string | AccountMeta<string> =
-    "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+    "AE4KE6UtQam7D9Z82vqsa2b5cCY83DcBtGsqkLiuhVRe",
   TAccountVault extends string | AccountMeta<string> = string,
   TAccountPayAddress extends string | AccountMeta<string> = string,
   TAccountDestination extends string | AccountMeta<string> = string,
@@ -382,7 +382,7 @@ export async function getLoadInstructionAsync<
   }
   if (!accounts.mint.value) {
     accounts.mint.value =
-      "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU" as Address<"4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU">;
+      "AE4KE6UtQam7D9Z82vqsa2b5cCY83DcBtGsqkLiuhVRe" as Address<"AE4KE6UtQam7D9Z82vqsa2b5cCY83DcBtGsqkLiuhVRe">;
   }
   if (!accounts.vault.value) {
     accounts.vault.value = await getProgramDerivedAddress({
@@ -739,7 +739,7 @@ export function getLoadInstruction<
   // Resolve default values.
   if (!accounts.mint.value) {
     accounts.mint.value =
-      "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU" as Address<"4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU">;
+      "AE4KE6UtQam7D9Z82vqsa2b5cCY83DcBtGsqkLiuhVRe" as Address<"AE4KE6UtQam7D9Z82vqsa2b5cCY83DcBtGsqkLiuhVRe">;
   }
   if (!accounts.instructions.value) {
     accounts.instructions.value =

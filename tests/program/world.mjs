@@ -48,6 +48,7 @@ function encodeArg(type, v) {
   if (type === "u16") return u16(v);
   if (type === "u32") return u32(v);
   if (type === "u64") return u64(v);
+  if (type === "i64") { const b = Buffer.alloc(8); b.writeBigInt64LE(BigInt(v)); return b; }
   if (type === "bool") return Buffer.from([v ? 1 : 0]);
   if (type === "pubkey") return encodeAddress(v);
   if (type.option) return v === undefined || v === null ? Buffer.from([0]) : Buffer.concat([Buffer.from([1]), encodeArg(type.option, v)]);
@@ -151,7 +152,7 @@ export async function world({ config = true, programAuthority } = {}) {
     const r = reader(data);
     const s = {
       org: r.key(), seat_id: r.u32(), parent: r.u32(), holder: r.key(), holder_seq: r.u16(), limit: r.u64(), spent: r.u64(),
-      month: r.u16(), sign_max: r.u64(), can_manage: r.u8() === 1, active: r.u8() === 1, bump: r.u8(),
+      month: r.u16(), sign_max: r.u64(), can_manage: r.u8() === 1, active: r.u8() === 1, bump: r.u8(), until: r.u64(),
     };
     r.end();
     return s;
@@ -172,7 +173,7 @@ export async function world({ config = true, programAuthority } = {}) {
     return ids;
   };
   w.pathOf = async (org, id) => Promise.all((await w.idsUp(org, id)).map((i) => w.seatAddress(org, i)));
-  const holderAt = (path, by) => Math.max(0, path.findIndex((a) => { const d = w.data(a); return d?.length === 111 && w.decodeSeat(d).holder === by.address; }));
+  const holderAt = (path, by) => Math.max(0, path.findIndex((a) => { const d = w.data(a); return d?.length === 119 && w.decodeSeat(d).holder === by.address; }));
 
   // ---- instructions. `by` signs. `over` replaces accounts, args, path or signer_index.
   const built = (name, accounts, args, path, over, options) => instruction(
@@ -208,7 +209,7 @@ export async function world({ config = true, programAuthority } = {}) {
     const path = over.path ?? (by.address === org.owner.address ? [] : (await w.pathOf(org, id)).slice(1));
     return built(name, { authority: by.address, org: org.address, seat: await w.seatAddress(org, id) }, { ...args, signer_index: over.index ?? holderAt(path, by) }, path, over);
   };
-  w.setHolderIx = (org, id, by, holder, over = {}) => editIx("set_holder", org, id, by, { holder }, over);
+  w.setHolderIx = (org, id, by, holder, over = {}) => editIx("set_holder", org, id, by, { holder, until: 0 }, over);
   w.setTermsIx = (org, id, by, terms, over = {}) => editIx("set_terms", org, id, by, terms, over);
   w.moveIx = async (org, id, parent, by, over = {}) => {
     const to = over.to ?? await w.pathOf(org, parent);

@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { address, fetchEncodedAccounts, isAddress, type Address, type Base58EncodedBytes } from "@solana/kit";
-import { connect, findSeatPda, findUsdcAccount, getOrgDecoder, getSeatDecoder, MAX_LEVELS, monthOf, NENOS_PROGRAM_ADDRESS } from "@nenos/client";
+import { connect, findSeatPda, findUsdcAccount, getOrgDecoder, getSeatDecoder, MAX_LEVELS, monthOf, NENOS_PROGRAM_ADDRESS, timeOver } from "@nenos/client";
 import { getNames, getOpenRemovals } from "./db.ts";
 import { min } from "./money.ts";
 import { share } from "./share.ts";
@@ -18,6 +18,8 @@ export interface Seat {
   canManage: boolean; active: boolean;
   /** Their removal has started, so they may no longer load, approve or manage. */
   leaving: boolean;
+  /** When the time of the person in it ends, in milliseconds. */
+  until: number | null;
   /** Every seat from here up to seat 0 is open. */
   open: boolean;
   /** Seat ids from this one up to seat 0. */
@@ -59,9 +61,11 @@ export const getCompany = cache(async (org: string): Promise<Company | null> => 
   const { company, titles, people } = getNames(org);
   const code = company?.code ?? codeOf(org);
   const leaving = new Set(getOpenRemovals(org).map((r) => `${r.seat}.${r.seq}`));
-  const seats = chain.seats.map((s): Seat => ({
+  // Someone whose time is over is gone, although the chain still names them.
+  const seats = chain.seats.map((s) => (timeOver(s, now.getTime()) ? { ...s, holder: NONE } : s)).map((s): Seat => ({
     id: s.seatId, parent: s.seatId === 0 ? null : s.parent, holder: s.holder === NONE ? null : s.holder, holderSeq: s.holderSeq,
     limit: s.limit, spent: s.month === month ? s.spent : 0n, signMax: s.signMax, canManage: s.canManage, active: s.active,
+    until: s.holder === NONE || s.until === 0n ? null : Number(s.until) * 1000,
     leaving: s.holder !== NONE && leaving.has(`${s.seatId}.${s.holderSeq}`), open: true, path: [], left: 0n,
     title: titles.get(s.seatId) ?? `Seat ${s.seatId}`,
     person: s.holder === NONE ? null : people.get(`${s.seatId}.${s.holderSeq}`) ?? short(s.holder),
@@ -110,7 +114,7 @@ export async function findPlaces(wallet: string) {
     commitment: "confirmed", encoding: "base64",
     filters: [{ dataSize: BigInt(bytes) }, { memcmp: { offset, bytes: wallet as Base58EncodedBytes, encoding: "base58" } }],
   }).send();
-  const [owned, held] = await Promise.all([accounts(16n, 85), accounts(48n, 111)]);
-  const seats = held.map((a) => getSeatDecoder().decode(Buffer.from(a.account.data[0], "base64"))).map((s) => ({ org: s.org as string, id: s.seatId, seq: s.holderSeq }));
+  const [owned, held] = await Promise.all([accounts(16n, 85), accounts(48n, 119)]);
+  const seats = held.map((a) => getSeatDecoder().decode(Buffer.from(a.account.data[0], "base64"))).filter((s) => !timeOver(s)).map((s) => ({ org: s.org as string, id: s.seatId, seq: s.holderSeq }));
   return { seats, orgs: [...new Set([...owned.map((a) => a.pubkey as string), ...seats.map((s) => s.org)])] };
 }

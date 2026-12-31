@@ -39,6 +39,8 @@ pub struct Seat {
     pub can_manage: bool,
     pub active: bool,
     pub bump: u8,
+    /// From this second on the holder counts as gone. Zero means no end. The seats below go on.
+    pub until: i64,
 }
 
 #[account]
@@ -57,11 +59,30 @@ pub struct Load {
 }
 
 impl Seat {
-    pub fn place(&mut self, holder: Pubkey) -> Result<()> {
+    pub fn place(&mut self, holder: Pubkey, until: i64) -> Result<()> {
         self.holder = holder;
+        self.set_until(until)?;
         if holder != Pubkey::default() {
             self.holder_seq = self.holder_seq.checked_add(1).ok_or(NenosError::Overflow)?;
         }
+        Ok(())
+    }
+
+    /// Only for someone whose time is not over: after that they have to be placed again, as a new person.
+    pub fn set_until(&mut self, until: i64) -> Result<()> {
+        require!(
+            until == 0 || (self.holder != Pubkey::default() && until > Clock::get()?.unix_timestamp),
+            NenosError::BadEnd
+        );
+        self.until = until;
+        Ok(())
+    }
+
+    pub fn require_in_time(&self) -> Result<()> {
+        require!(
+            self.until == 0 || Clock::get()?.unix_timestamp < self.until,
+            NenosError::TimeOver
+        );
         Ok(())
     }
 
@@ -109,4 +130,8 @@ pub enum NenosError {
     TooEarly,
     #[msg("Number overflow")]
     Overflow,
+    #[msg("The time of the person in this seat is over")]
+    TimeOver,
+    #[msg("The end must be in the future, and somebody must be in the seat")]
+    BadEnd,
 }

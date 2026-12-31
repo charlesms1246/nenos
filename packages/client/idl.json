@@ -183,7 +183,7 @@
         },
         {
           "name": "mint",
-          "address": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
+          "address": "AE4KE6UtQam7D9Z82vqsa2b5cCY83DcBtGsqkLiuhVRe"
         },
         {
           "name": "vault",
@@ -534,7 +534,7 @@
         },
         {
           "name": "mint",
-          "address": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
+          "address": "AE4KE6UtQam7D9Z82vqsa2b5cCY83DcBtGsqkLiuhVRe"
         },
         {
           "name": "vault",
@@ -928,7 +928,7 @@
         },
         {
           "name": "mint",
-          "address": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
+          "address": "AE4KE6UtQam7D9Z82vqsa2b5cCY83DcBtGsqkLiuhVRe"
         },
         {
           "name": "vault",
@@ -1041,7 +1041,7 @@
       "name": "set_holder",
       "docs": [
         "Remaining accounts: the seats above, from the parent to seat 0. None for the owner.",
-        "A zero `holder` empties the seat."
+        "A zero `holder` empties the seat. `until` is when their time ends, zero for no end."
       ],
       "discriminator": [
         134,
@@ -1073,6 +1073,10 @@
         {
           "name": "holder",
           "type": "pubkey"
+        },
+        {
+          "name": "until",
+          "type": "i64"
         },
         {
           "name": "signer_index",
@@ -1184,6 +1188,12 @@
           }
         },
         {
+          "name": "until",
+          "type": {
+            "option": "i64"
+          }
+        },
+        {
           "name": "signer_index",
           "type": "u8"
         }
@@ -1214,7 +1224,7 @@
         },
         {
           "name": "mint",
-          "address": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
+          "address": "AE4KE6UtQam7D9Z82vqsa2b5cCY83DcBtGsqkLiuhVRe"
         },
         {
           "name": "vault",
@@ -1452,6 +1462,16 @@
       "code": 6014,
       "name": "Overflow",
       "msg": "Number overflow"
+    },
+    {
+      "code": 6015,
+      "name": "TimeOver",
+      "msg": "The time of the person in this seat is over"
+    },
+    {
+      "code": 6016,
+      "name": "BadEnd",
+      "msg": "The end must be in the future, and somebody must be in the seat"
     }
   ],
   "types": [
@@ -1621,6 +1641,13 @@
           {
             "name": "bump",
             "type": "u8"
+          },
+          {
+            "name": "until",
+            "docs": [
+              "From this second on the holder counts as gone. Zero means no end. The seats below go on."
+            ],
+            "type": "i64"
           }
         ]
       }

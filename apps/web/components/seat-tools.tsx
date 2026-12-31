@@ -4,11 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { startChange, submitChange, type Change } from "../app/actions.ts";
 import { AddressCheck } from "./address-check.tsx";
+import { endOf } from "../lib/last-day.ts";
 import { typedDollars } from "../lib/money.ts";
 import { signTransaction, walletError } from "../lib/wallet.ts";
 import { useLive } from "../lib/live.ts";
 
-interface Tools { org: string; wallet: string; seat: { id: number; title: string; limit: string; signMax: string; canManage: boolean; active: boolean; empty: boolean; open: boolean; seq: number; person: string | null }; below: number; places: { id: number; title: string }[] }
+interface Tools { org: string; wallet: string; seat: { id: number; title: string; limit: string; signMax: string; canManage: boolean; active: boolean; empty: boolean; open: boolean; seq: number; person: string | null; lastDay: string }; below: number; places: { id: number; title: string }[] }
 
 /** A dialog whose form becomes one change, signed by the person's wallet. */
 function ChangeDialog({ org, wallet, opener, title, children, submit, read }: {
@@ -68,6 +69,14 @@ function Terms({ limit, signMax, canManage }: { limit?: string; signMax?: string
     </>
   );
 }
+/** For contractors and cover. Only the person's time ends: the seat and the team below go on. */
+function LastDay({ day = "" }: { day?: string }) {
+  return (
+    <label>Last day, if you know it<input type="date" name="lastDay" defaultValue={day} min={new Date().toISOString().slice(0, 10)} />
+      <small>After that day (UTC) they cannot load or sign, and their card is frozen. The seat and everyone below carry on.</small>
+    </label>
+  );
+}
 function readTerms(form: FormData) {
   const limit = String(form.get("limit")).trim(), signMax = String(form.get("signMax")).trim();
   for (const text of [limit, signMax]) if (typedDollars(text) === null) return "Write amounts in dollars, such as 250 or 250.50.";
@@ -80,8 +89,9 @@ export function SeatTools({ org, wallet, seat, below, above, places }: Tools & {
     <div className="row">
       {above && seat.empty && (
         <ChangeDialog {...shared} opener="Place someone" title={`Place someone in ${seat.title}`} submit="Sign and place"
-          read={(form) => ({ change: { kind: "setHolder", seat: seat.id, holder: String(form.get("holder")).trim() }, label: String(form.get("name")) })}>
+          read={(form) => ({ change: { kind: "setHolder", seat: seat.id, holder: String(form.get("holder")).trim(), until: endOf(String(form.get("lastDay"))) }, label: String(form.get("name")) })}>
           <AddressCheck />
+          <LastDay />
         </ChangeDialog>
       )}
       {above && !seat.empty && <Link className="button" href={`/${org}/seats/${seat.id}/remove/${seat.seq}`}>Remove {seat.person}</Link>}
@@ -92,9 +102,12 @@ export function SeatTools({ org, wallet, seat, below, above, places }: Tools & {
             if (typeof terms === "string") return terms;
             // Only what was edited is sent, so another manager's change to another field survives.
             const changed = Object.fromEntries(Object.entries(terms).filter(([key, value]) => value !== seat[key as keyof typeof terms]));
+            const day = form.get("lastDay");
+            if (day !== null && day !== seat.lastDay) Object.assign(changed, { until: endOf(String(day)) });
             return Object.keys(changed).length ? { change: { kind: "setTerms", seat: seat.id, ...changed } } : "Nothing has changed.";
           }}>
           <Terms {...seat} />
+          {!seat.empty && <LastDay day={seat.lastDay} />}
         </ChangeDialog>
       )}
       {seat.canManage && seat.open && (

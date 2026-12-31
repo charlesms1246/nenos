@@ -45,8 +45,13 @@ export const NENOS_ERROR__OVER_RETURN = 0x177c; // 6012
 export const NENOS_ERROR__TOO_EARLY = 0x177d; // 6013
 /** Overflow: Number overflow */
 export const NENOS_ERROR__OVERFLOW = 0x177e; // 6014
+/** TimeOver: The time of the person in this seat is over */
+export const NENOS_ERROR__TIME_OVER = 0x177f; // 6015
+/** BadEnd: The end must be in the future, and somebody must be in the seat */
+export const NENOS_ERROR__BAD_END = 0x1780; // 6016
 
 export type NenosError =
+  | typeof NENOS_ERROR__BAD_END
   | typeof NENOS_ERROR__BAD_PATH
   | typeof NENOS_ERROR__HOLDER_CHANGED
   | typeof NENOS_ERROR__LOAD_NOT_ALONE
@@ -59,6 +64,7 @@ export type NenosError =
   | typeof NENOS_ERROR__PARENT_CANNOT_MANAGE
   | typeof NENOS_ERROR__PAYS_VAULT
   | typeof NENOS_ERROR__SEAT_CLOSED
+  | typeof NENOS_ERROR__TIME_OVER
   | typeof NENOS_ERROR__TOO_DEEP
   | typeof NENOS_ERROR__TOO_EARLY
   | typeof NENOS_ERROR__ZERO_AMOUNT;
@@ -66,6 +72,7 @@ export type NenosError =
 let nenosErrorMessages: Record<NenosError, string> | undefined;
 if (process.env["NODE_ENV"] !== "production") {
   nenosErrorMessages = {
+    [NENOS_ERROR__BAD_END]: `The end must be in the future, and somebody must be in the seat`,
     [NENOS_ERROR__BAD_PATH]: `Seat path is broken: it must run from the seat up to seat 0`,
     [NENOS_ERROR__HOLDER_CHANGED]: `The seat is empty or its holder has changed`,
     [NENOS_ERROR__LOAD_NOT_ALONE]: `Load must be a top-level instruction and the only load in the transaction`,
@@ -78,6 +85,7 @@ if (process.env["NODE_ENV"] !== "production") {
     [NENOS_ERROR__PARENT_CANNOT_MANAGE]: `The parent seat cannot manage others`,
     [NENOS_ERROR__PAYS_VAULT]: `The payment address cannot be the vault`,
     [NENOS_ERROR__SEAT_CLOSED]: `A seat on the path is closed`,
+    [NENOS_ERROR__TIME_OVER]: `The time of the person in this seat is over`,
     [NENOS_ERROR__TOO_DEEP]: `Seat path is longer than 8 levels`,
     [NENOS_ERROR__TOO_EARLY]: `A load record stays open for 48 hours`,
     [NENOS_ERROR__ZERO_AMOUNT]: `Amount must be above zero`,

@@ -101,19 +101,22 @@ function refuseSeatZero(seatId: number) {
   if (seatId === 0) throw new Error("Seat 0 can only be changed by the owner tool");
 }
 
-/** `above` runs from the seat's parent to seat 0. Leave it empty when the owner signs. */
-export async function setHolder(input: OnSeat<SetHolderInput> & { above: SeatPath }) {
+/**
+ * `above` runs from the seat's parent to seat 0. Leave it empty when the owner signs.
+ * `until` is the second from which the person counts as gone. Leave it out for no end.
+ */
+export async function setHolder(input: OnSeat<Omit<SetHolderInput, "until">> & { above: SeatPath; until?: bigint }) {
   refuseSeatZero(input.seatId);
   const seat = await findSeatPda(input.org, input.seatId);
-  const instruction = getSetHolderInstruction({ ...input, seat, signerIndex: input.signerIndex ?? 0 });
+  const instruction = getSetHolderInstruction({ ...input, until: input.until ?? 0n, seat, signerIndex: input.signerIndex ?? 0 });
   return withSeats(instruction, input.org, input.above, AccountRole.READONLY);
 }
 
 /** `above` as in `setHolder`. A null field stays as it is. */
-export async function setTerms(input: OnSeat<SetTermsInput> & { above: SeatPath }) {
+export async function setTerms(input: OnSeat<Omit<SetTermsInput, "until">> & { above: SeatPath; until?: bigint | null }) {
   refuseSeatZero(input.seatId);
   const seat = await findSeatPda(input.org, input.seatId);
-  const instruction = getSetTermsInstruction({ ...input, seat, signerIndex: input.signerIndex ?? 0 });
+  const instruction = getSetTermsInstruction({ ...input, until: input.until ?? null, seat, signerIndex: input.signerIndex ?? 0 });
   return withSeats(instruction, input.org, input.above, AccountRole.READONLY);
 }
 
@@ -142,3 +145,6 @@ export async function returnLoad(
   const vault = await findUsdcAccount(input.org, input.mint);
   return withSeats(getReturnLoadInstruction({ ...input, vault }), input.org, input.path, AccountRole.WRITABLE);
 }
+
+/** True once the time of the person in this seat is over. They then count as gone, though their wallet is still written there. */
+export const timeOver = (seat: Pick<Seat, "until">, now = Date.now()) => seat.until !== 0n && BigInt(Math.floor(now / 1000)) >= seat.until;

@@ -14,6 +14,7 @@ import { isAbove, limitsOf, manages, placesFor, type Seat } from "../../../../li
 import { getNames } from "../../../../lib/db.ts";
 import { fewAtOnce } from "../../../../lib/few.ts";
 import { earlierPeople, type Earlier } from "../../../../lib/past.ts";
+import { lastDayOf } from "../../../../lib/last-day.ts";
 import { dollars, toUnits } from "../../../../lib/money.ts";
 import { getCard, getPast, type CardView } from "../../../../lib/service.ts";
 import { getViewer } from "../../../../lib/viewer.ts";
@@ -51,7 +52,7 @@ export default async function SeatPage({ params, searchParams }: { params: Promi
         <p><Person name={seat.person} seat={seat.id} /> <span className="badge">{seat.holder ? seat.badge : seat.badge.replace(/\.\d+$/, "")}</span></p>
         {(above || (manages(seat, wallet) && seat.holder === wallet)) && (
           <SeatTools org={org} wallet={wallet} above={above} below={allBelow} places={above ? placesFor(company, wallet, seat).map(({ id, title }) => ({ id, title })) : []}
-            seat={{ id: seat.id, title: seat.title, limit: plain(seat.limit), signMax: plain(seat.signMax), canManage: seat.canManage, active: seat.active, empty: !seat.holder, open: seat.open, seq: seat.holderSeq, person: seat.person }} />
+            seat={{ id: seat.id, title: seat.title, limit: plain(seat.limit), signMax: plain(seat.signMax), canManage: seat.canManage, active: seat.active, empty: !seat.holder, open: seat.open, seq: seat.holderSeq, person: seat.person, lastDay: lastDayOf(seat.until) }} />
         )}
       </div>
       <Unfinished org={org} removals={openRemovals(company, wallet).filter((r) => r.seat === seat.id)} />
@@ -90,6 +91,7 @@ export default async function SeatPage({ params, searchParams }: { params: Promi
               <dt>Loaded this month, with fees</dt><dd>{dollars(seat.spent)}</dd>
               <dt>Largest single load</dt><dd>{dollars(seat.signMax)}</dd>
               <dt>May add seats</dt><dd>{seat.canManage ? "Yes" : "No"}</dd>
+              {seat.until && <><dt>Last day of {seat.person}</dt><dd>{new Date(seat.until - 1).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</dd></>}
               {view && <Suspense><OnCard view={view} /></Suspense>}
             </dl>
             {above && <Suspense><Freeze view={view!} org={org} seat={seat.id} /></Suspense>}

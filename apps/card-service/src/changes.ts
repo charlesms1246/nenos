@@ -19,8 +19,8 @@ const LATER = "Too many changes today. Try again tomorrow.";
 export type Change =
   | { kind: "createOrg"; limit: bigint; signMax: bigint; holder: Address | null }
   | { kind: "createSeat"; org: Address; parent: number; limit: bigint; signMax: bigint; canManage: boolean }
-  | { kind: "setHolder"; org: Address; seat: number; holder: Address | null }
-  | { kind: "setTerms"; org: Address; seat: number; limit: bigint | null; signMax: bigint | null; canManage: boolean | null; active: boolean | null }
+  | { kind: "setHolder"; org: Address; seat: number; holder: Address | null; until: bigint | null }
+  | { kind: "setTerms"; org: Address; seat: number; limit: bigint | null; signMax: bigint | null; canManage: boolean | null; active: boolean | null; until: bigint | null }
   | { kind: "moveSeat"; org: Address; seat: number; newParent: number };
 
 const ids = (s: Standing) => s.path.map((p) => p.seatId);
@@ -118,10 +118,11 @@ export class Changes {
     }
 
     const target = { authority: human, org, seatId: change.seat, above: s.owner ? [] : ids(s).slice(1), signerIndex: s.owner ? 0 : s.above - 1 };
-    if (change.kind === "setHolder") return { org, instruction: await setHolder({ ...target, holder: change.holder ?? EMPTY }) };
-    const { limit, signMax, canManage, active } = change;
-    if ([limit, signMax, canManage, active].every((v) => v === null)) throw new Refused("Nothing was changed.", 400);
-    return { org, instruction: await setTerms({ ...target, limit, signMax, canManage, active }) };
+    if (change.kind === "setHolder") return { org, instruction: await setHolder({ ...target, holder: change.holder ?? EMPTY, until: change.until ?? 0n }) };
+    const { limit, signMax, canManage, active, until } = change;
+    if (until !== null && s.path[0]!.holder === EMPTY) throw new Refused("Nobody is in this seat now.");
+    if ([limit, signMax, canManage, active, until].every((v) => v === null)) throw new Refused("Nothing was changed.", 400);
+    return { org, instruction: await setTerms({ ...target, limit, signMax, canManage, active, until }) };
   }
 
   /** The place in a parent's path from which this wallet may put a seat under it. */

@@ -56,7 +56,7 @@ export type ReturnLoadInstruction<
   TAccountSourceAuthority extends string | AccountMeta<string> = string,
   TAccountSource extends string | AccountMeta<string> = string,
   TAccountMint extends string | AccountMeta<string> =
-    "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+    "AE4KE6UtQam7D9Z82vqsa2b5cCY83DcBtGsqkLiuhVRe",
   TAccountVault extends string | AccountMeta<string> = string,
   TAccountLoad extends string | AccountMeta<string> = string,
   TAccountTokenProgram extends string | AccountMeta<string> =
@@ -227,7 +227,7 @@ export function getReturnLoadInstruction<
   // Resolve default values.
   if (!accounts.mint.value) {
     accounts.mint.value =
-      "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU" as Address<"4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU">;
+      "AE4KE6UtQam7D9Z82vqsa2b5cCY83DcBtGsqkLiuhVRe" as Address<"AE4KE6UtQam7D9Z82vqsa2b5cCY83DcBtGsqkLiuhVRe">;
   }
   if (!accounts.tokenProgram.value) {
     accounts.tokenProgram.value =

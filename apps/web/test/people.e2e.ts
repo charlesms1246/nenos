@@ -47,6 +47,13 @@ describe("people", { concurrency: true }, () => {
     await addSeat(maya, "Field agent", "100", "50");
     await maya.goto(on.seat(7));
     await place(maya, "Alex Moreau", (await generateKeyPairSigner()).address);
+    // Alex is a contractor, so the time ends by itself.
+    const lastDay = new Date(Date.now() + 40 * 86_400_000);
+    await maya.getByRole("button", { name: "Change limits" }).click();
+    await maya.getByLabel("Last day, if you know it").fill(lastDay.toISOString().slice(0, 10));
+    await maya.getByRole("button", { name: "Sign and save" }).click();
+    await maya.getByText("Last day of Alex Moreau").waitFor(CHANGE);
+    await maya.getByText(lastDay.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }), { exact: true }).waitFor();
 
     // Maya can show her ID now. A second check stays open for later.
     const guard = await on.visitor();

@@ -19,11 +19,11 @@ export { NenosInstruction, parseNenosInstruction } from "./generated/programs/in
 
 type OnSeatZero<T> = Omit<T, "org" | "seat" | "signerIndex"> & { org: Address };
 
-export async function setSeatZeroHolder(input: OnSeatZero<SetHolderInput>) {
-  return getSetHolderInstruction({ ...input, seat: await findSeatPda(input.org, 0), signerIndex: 0 });
+export async function setSeatZeroHolder(input: OnSeatZero<Omit<SetHolderInput, "until">>) {
+  return getSetHolderInstruction({ ...input, until: 0n, seat: await findSeatPda(input.org, 0), signerIndex: 0 });
 }
 
 /** A null field stays as it is. */
-export async function setSeatZeroTerms(input: OnSeatZero<SetTermsInput>) {
-  return getSetTermsInstruction({ ...input, seat: await findSeatPda(input.org, 0), signerIndex: 0 });
+export async function setSeatZeroTerms(input: OnSeatZero<Omit<SetTermsInput, "until">>) {
+  return getSetTermsInstruction({ ...input, until: null, seat: await findSeatPda(input.org, 0), signerIndex: 0 });
 }

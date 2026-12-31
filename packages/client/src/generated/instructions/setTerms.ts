@@ -14,6 +14,8 @@ import {
   getBooleanEncoder,
   getBytesDecoder,
   getBytesEncoder,
+  getI64Decoder,
+  getI64Encoder,
   getOptionDecoder,
   getOptionEncoder,
   getStructDecoder,
@@ -87,6 +89,7 @@ export type SetTermsInstructionData = {
   signMax: Option<bigint>;
   canManage: Option<boolean>;
   active: Option<boolean>;
+  until: Option<bigint>;
   signerIndex: number;
 };
 
@@ -95,6 +98,7 @@ export type SetTermsInstructionDataArgs = {
   signMax: OptionOrNullable<number | bigint>;
   canManage: OptionOrNullable<boolean>;
   active: OptionOrNullable<boolean>;
+  until: OptionOrNullable<number | bigint>;
   signerIndex: number;
 };
 
@@ -106,6 +110,7 @@ export function getSetTermsInstructionDataEncoder(): Encoder<SetTermsInstruction
       ["signMax", getOptionEncoder(getU64Encoder())],
       ["canManage", getOptionEncoder(getBooleanEncoder())],
       ["active", getOptionEncoder(getBooleanEncoder())],
+      ["until", getOptionEncoder(getI64Encoder())],
       ["signerIndex", getU8Encoder()],
     ]),
     (value) => ({ ...value, discriminator: SET_TERMS_DISCRIMINATOR }),
@@ -119,6 +124,7 @@ export function getSetTermsInstructionDataDecoder(): Decoder<SetTermsInstruction
     ["signMax", getOptionDecoder(getU64Decoder())],
     ["canManage", getOptionDecoder(getBooleanDecoder())],
     ["active", getOptionDecoder(getBooleanDecoder())],
+    ["until", getOptionDecoder(getI64Decoder())],
     ["signerIndex", getU8Decoder()],
   ]);
 }
@@ -145,6 +151,7 @@ export type SetTermsInput<
   signMax: SetTermsInstructionDataArgs["signMax"];
   canManage: SetTermsInstructionDataArgs["canManage"];
   active: SetTermsInstructionDataArgs["active"];
+  until: SetTermsInstructionDataArgs["until"];
   signerIndex: SetTermsInstructionDataArgs["signerIndex"];
 };
 

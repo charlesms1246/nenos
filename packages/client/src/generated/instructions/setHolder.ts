@@ -14,6 +14,8 @@ import {
   getAddressEncoder,
   getBytesDecoder,
   getBytesEncoder,
+  getI64Decoder,
+  getI64Encoder,
   getStructDecoder,
   getStructEncoder,
   getU8Decoder,
@@ -79,11 +81,13 @@ export type SetHolderInstruction<
 export type SetHolderInstructionData = {
   discriminator: ReadonlyUint8Array;
   holder: Address;
+  until: bigint;
   signerIndex: number;
 };
 
 export type SetHolderInstructionDataArgs = {
   holder: Address | HasAddress;
+  until: number | bigint;
   signerIndex: number;
 };
 
@@ -92,6 +96,7 @@ export function getSetHolderInstructionDataEncoder(): FixedSizeEncoder<SetHolder
     getStructEncoder([
       ["discriminator", fixEncoderSize(getBytesEncoder(), 8)],
       ["holder", getAddressEncoder()],
+      ["until", getI64Encoder()],
       ["signerIndex", getU8Encoder()],
     ]),
     (value) => ({ ...value, discriminator: SET_HOLDER_DISCRIMINATOR }),
@@ -102,6 +107,7 @@ export function getSetHolderInstructionDataDecoder(): FixedSizeDecoder<SetHolder
   return getStructDecoder([
     ["discriminator", fixDecoderSize(getBytesDecoder(), 8)],
     ["holder", getAddressDecoder()],
+    ["until", getI64Decoder()],
     ["signerIndex", getU8Decoder()],
   ]);
 }
@@ -125,6 +131,7 @@ export type SetHolderInput<
   org: TAccountOrg;
   seat: TAccountSeat;
   holder: SetHolderInstructionDataArgs["holder"];
+  until: SetHolderInstructionDataArgs["until"];
   signerIndex: SetHolderInstructionDataArgs["signerIndex"];
 };
 

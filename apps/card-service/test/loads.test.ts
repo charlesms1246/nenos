@@ -291,6 +291,33 @@ test("a leaver's card that will not freeze is tried again until it does", async 
   assert.equal((await c.vibed.card(card)).frozen, true);
 });
 
+test("when someone's time is over they cannot load, their card freezes for good, and the team below goes on", async () => {
+  const end = (after: number) => BigInt(Math.floor(c.now() / 1000) + after);
+  const card = await c.card();
+  await c.place(1, c.manager.address, end(3600)); // the manager above
+  await c.pass(3600 + 121);
+  assert.equal((await c.seat(1)).holder, EMPTY);
+  await tap(c, "r1", "50");
+  await settle();
+  assert.equal(state("r1"), "completed");
+  await assert.rejects(prepare("r2", "300", c.manager), /not allowed/);
+  assert.equal((await c.vibed.card(card)).frozen, false);
+
+  await c.place(2, c.member.address, end(3600));
+  const again = await c.card();
+  await c.pass(3600 + 60); // over on Solana, and within the two minutes that our clock may be off
+  const before = await vault();
+  await tap(c, "r3", "50").catch(() => {});
+  assert.equal(await vault(), before); // the program says no by itself
+  await c.loads.sweep();
+  assert.equal((await c.vibed.card(again)).frozen, false);
+  await c.pass(61);
+  await c.loads.sweep();
+  assert.equal((await c.vibed.card(again)).frozen, true);
+  assert.equal(c.store.cards({ id: again })[0]!.left, true);
+  await assert.rejects(prepare("r4"), /Nobody is in this seat/);
+});
+
 test("a stranger's tiny return does not block the real one", async () => {
   await c.card();
   await c.setTokens(c.service.address, 0n);

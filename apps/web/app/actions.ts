@@ -147,8 +147,8 @@ export const submitCompany = async (org: string, id: string, tx: string) => resu
 });
 export type Change =
   | { kind: "createSeat"; parent: number; limit: string; signMax: string; canManage: boolean }
-  | { kind: "setHolder"; seat: number; holder: string | null }
-  | { kind: "setTerms"; seat: number; limit?: string; signMax?: string; canManage?: boolean; active?: boolean }
+  | { kind: "setHolder"; seat: number; holder: string | null; until?: number }
+  | { kind: "setTerms"; seat: number; limit?: string; signMax?: string; canManage?: boolean; active?: boolean; until?: number }
   | { kind: "moveSeat"; seat: number; newParent: number };
 
 export const startChange = async (org: string, change: Change) => result(() => callService<{ id: string; tx: string }>("POST", "/changes", { ...change, org }));
