@@ -7,7 +7,7 @@
 //   DATA                           a folder that is kept. PORT: where the website listens
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -28,9 +28,10 @@ const keyFile = (name: string) => {
 };
 
 const real = !!process.env.VIBED_API_KEY;
+const kept = need("DATA");
+mkdirSync(kept, { recursive: true });
 // The stand-in forgets its cards when it stops. Records about them would then point at nothing, so they start empty too.
-const data = real ? need("DATA") : mkdtempSync(join(tmpdir(), "nenos-demo-"));
-mkdirSync(data, { recursive: true });
+const data = real ? kept : mkdtempSync(join(tmpdir(), "nenos-demo-"));
 
 const children: ReturnType<typeof spawn>[] = [];
 let ending = false;
@@ -38,6 +39,8 @@ function end(code: number) {
   if (ending) return;
   ending = true;
   for (const child of children) child.kill();
+  rmSync(secrets, { recursive: true, force: true });
+  if (!real) rmSync(data, { recursive: true, force: true });
   setTimeout(() => process.exit(code), 3000).unref();
   process.exitCode = code;
 }
@@ -76,9 +79,11 @@ try {
     VIBED_WEBHOOK_SECRET: process.env.VIBED_WEBHOOK_SECRET || randomBytes(32).toString("hex"), PARTNER_FEE_BPS: process.env.PARTNER_FEE_BPS ?? "100",
   }, `${cards}/session`);
   await start("company maker", [file("apps/demo/src/main.ts")], {
-    ...chain, ...vibed, CARD_SERVICE_URL: cards, BANK_KEY_FILE: keyFile("DEMO_KEY"), DEMO_FILE: join(data, "demo.db"), DEMO_TOKEN, PORT: `${at.demo}`,
+    ...chain, ...vibed, CARD_SERVICE_URL: cards, BANK_KEY_FILE: keyFile("DEMO_KEY"), DEMO_FILE: join(kept, "demo.db"), ...(!real && { START_EMPTY: "1" }), // how many were made today is kept
+    DEMO_TOKEN, PORT: `${at.demo}`,
     WORLDS_PER_DAY: process.env.WORLDS_PER_DAY ?? "60", WORLDS_READY: process.env.WORLDS_READY ?? "3",
   }, demo);
+  rmSync(secrets, { recursive: true, force: true }); // both have read their key by now
   await start("website", ["node_modules/next/dist/bin/next", "start", "-H", process.env.HOST ?? "0.0.0.0", "-p", port], {
     SOLANA_RPC_URL: chain.SOLANA_RPC_URL, NENOS_MINT: chain.USDC_MINT, SOLANA_CLUSTER: "devnet", CARD_SERVICE_URL: cards, DEMO_URL: demo, DEMO_TOKEN,
     NENOS_WEB_DB: join(data, "web.db"), TRUSTED_PROXIES: process.env.TRUSTED_PROXIES ?? "1", ...(!real && { VIBED_STANDIN: "1" }),

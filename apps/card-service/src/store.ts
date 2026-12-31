@@ -137,8 +137,10 @@ export class Store {
   }
 
   /** Debts for which we have not seen Vibed put the money into our balance. */
-  uncredited(): { requestId: string; at: number }[] {
-    return this.#db.prepare("select request_id, at from liability where credited = 0").all().map((r) => ({ requestId: r.request_id as string, at: r.at as number }));
+  uncredited(): { requestId: string; amount: bigint; onCard: bigint; at: number }[] {
+    const q = this.#db.prepare("select request_id, amount, on_card, at from liability join request on request.id = request_id where credited = 0");
+    q.setReadBigInts(true);
+    return q.all().map((r) => ({ requestId: r.request_id as string, amount: r.amount as bigint, onCard: r.on_card as bigint, at: Number(r.at) }));
   }
 
   credited(id: string) {

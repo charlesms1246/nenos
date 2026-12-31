@@ -23,7 +23,7 @@ const bank = await createKeyPairSignerFromBytes(new Uint8Array(JSON.parse(readFi
 const place = { rpc, bank, mint: address(env("USDC_MINT")), api: env("CARD_SERVICE_URL"), vibed: env("VIBED_BASE_URL"), vibedKey };
 
 const demo = createDemo(new Pool({
-  file: env("DEMO_FILE"), perDay: Number(process.env.WORLDS_PER_DAY ?? 60), ready: Number(process.env.WORLDS_READY ?? 3),
+  file: env("DEMO_FILE"), empty: process.env.START_EMPTY === "1", perDay: Number(process.env.WORLDS_PER_DAY ?? 60), ready: Number(process.env.WORLDS_READY ?? 3),
   async make() {
     const { value } = await rpc.getBalance(bank.address).send();
     if (value < KEEP) throw new Error(`the bank ${bank.address} is almost out of test SOL`);

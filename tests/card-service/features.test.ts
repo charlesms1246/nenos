@@ -186,3 +186,24 @@ test("C-17: a debt is shown to the people above it and to nobody else, and is go
   for (let i = 0; i < 3; i++) await c.loads.sweep();
   assert.deepEqual((await call(await login(c.owner), "GET", `/orgs/${c.org}/owed`)).owed, []);
 });
+
+test("C-17: a credit of part of the money does not count as the whole debt", async () => {
+  await c.card();
+  await c.fake.control("/next", { outcome: "failed" });
+  await tap(c, "r1", "50");
+  // Vibed gives back one cent of about fifty dollars.
+  const row = { id: "1", type: "x", cardId: null, clientRef: "r1", status: "done" };
+  c.vibed.ledger = async () => [{ ...row, amountUsd: "50.50" }, { ...row, amountUsd: "-50.49" }];
+  for (const wait of [0, 0, 120, 0, 901]) { if (wait) await c.pass(wait); await c.loads.sweep(); }
+  assert.equal(c.store.request("r1")!.state, "returned", "the debt never arose, so this shows nothing");
+  assert.ok(c.pages.some((p) => /ledger/.test(p)), "nobody was told that the rest is missing");
+});
+
+test("E-1: one card that Vibed does not answer for hides no other card of an earlier person", async () => {
+  const good = await c.card();
+  c.store.addCard({ id: "gone", org: c.org, seat: 2, holderSeq: 1, holder: c.member.address, type: "online", frozenBy: null, left: false });
+  const owner = await login(c.owner);
+  const past = await call(owner, "GET", `${at(2)}/card/1`);
+  assert.equal(past.status, 200, past.error);
+  assert.ok(past.cards.some((x: any) => x.card?.id === good));
+});

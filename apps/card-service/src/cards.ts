@@ -33,7 +33,12 @@ export class Cards {
   async past(org: Address, seat: number, holderSeq: number, wallet: Address) {
     if (!isAbove(await standing(this.#toShow, org, seat, wallet))) throw new Refused(NOT_YOURS, 403);
     const rows = this.#store.cards({ org, seat }).filter((c) => c.holderSeq === holderSeq);
-    return { cards: await Promise.all(rows.map((row) => this.#show(row))) };
+    // One card that Vibed does not answer for must not hide the others.
+    const unknown = (row: CardRow) => ({
+      card: { id: row.id, type: row.type, last4: null, balance: null, frozen: false, frozenBy: row.frozenBy, left: row.left, switchingOn: false },
+      purchases: { stale: true, rows: [] },
+    });
+    return { cards: await Promise.all(rows.map((row) => this.#show(row).catch(() => unknown(row)))) };
   }
 
   async view(org: Address, seat: number, wallet: Address) {
