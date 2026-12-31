@@ -9,6 +9,8 @@ import { share } from "./share.ts";
 export const NONE = address("11111111111111111111111111111111");
 const MINT = address(process.env.NENOS_MINT ?? "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU");
 export const rpc = connect(process.env.SOLANA_RPC_URL ?? "http://127.0.0.1:8899");
+/** Of the year 9999. Someone who does not use this site can set any end, and later ones are no dates. */
+const LAST_SECOND = 253_402_300_799n;
 const read = { commitment: "confirmed" } as const;
 
 export interface Seat {
@@ -65,7 +67,7 @@ export const getCompany = cache(async (org: string): Promise<Company | null> => 
   const seats = chain.seats.map((s) => (timeOver(s, now.getTime()) ? { ...s, holder: NONE } : s)).map((s): Seat => ({
     id: s.seatId, parent: s.seatId === 0 ? null : s.parent, holder: s.holder === NONE ? null : s.holder, holderSeq: s.holderSeq,
     limit: s.limit, spent: s.month === month ? s.spent : 0n, signMax: s.signMax, canManage: s.canManage, active: s.active,
-    until: s.holder === NONE || s.until === 0n ? null : Number(s.until) * 1000,
+    until: s.holder === NONE || s.until === 0n ? null : Number(min(s.until, LAST_SECOND)) * 1000,
     leaving: s.holder !== NONE && leaving.has(`${s.seatId}.${s.holderSeq}`), open: true, path: [], left: 0n,
     title: titles.get(s.seatId) ?? `Seat ${s.seatId}`,
     person: s.holder === NONE ? null : people.get(`${s.seatId}.${s.holderSeq}`) ?? short(s.holder),

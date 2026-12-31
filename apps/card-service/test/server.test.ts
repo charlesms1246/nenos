@@ -240,6 +240,18 @@ test("the ID check follows the seat, not the person", async () => {
   assert.equal((await confirmed(c.manager, await login(c.manager), 1, "identity")).holds, false);
 });
 
+test("from the second their time is over someone proves nothing, sees no card details and can take nobody's card away", async () => {
+  const card = await c.card();
+  await c.place(1, c.manager.address, BigInt(c.now() / 1000 + 60));
+  const manager = await login(c.manager);
+  assert.equal((await confirmed(c.manager, manager, 1, "identity")).holds, true);
+  await c.pass(60);
+  assert.equal((await confirmed(c.manager, manager, 1, "identity")).holds, false);
+  assert.equal((await confirmed(c.manager, manager, 1, "reveal")).status, 403);
+  assert.equal((await confirmed(c.manager, manager, 2, "removal")).status, 403);
+  assert.equal((await c.vibed.card(card)).frozen, false);
+});
+
 test("after the seat is empty, the leaver's cards in other seats are still listed, and an earlier leaver's are not", async () => {
   const old = await c.card();
   const owner = await login(c.owner);

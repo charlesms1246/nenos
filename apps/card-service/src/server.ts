@@ -43,10 +43,12 @@ function bool(v: unknown, what: string): boolean {
   return v;
 }
 const boolOrNull = (v: unknown, what: string) => (v === null || v === undefined ? null : bool(v, what));
+/** Of the year 9999. Later dates cannot be shown. */
+const LAST_SECOND = 253_402_300_799;
 /** The second at which someone's time ends. Zero takes the end away. */
 function untilOrNull(v: unknown): bigint | null {
   if (v === null || v === undefined) return null;
-  if (!Number.isSafeInteger(v) || (v as number) < 0) throw wrong("The last day");
+  if (!Number.isSafeInteger(v) || (v as number) < 0 || (v as number) > LAST_SECOND) throw wrong("The last day");
   if (v !== 0 && (v as number) * 1000 <= Date.now()) throw new Refused("The last day must not be in the past.", 400);
   return BigInt(v as number);
 }

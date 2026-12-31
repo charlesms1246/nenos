@@ -1,6 +1,6 @@
 import { isOffCurveAddress, type Address, type TransactionPartialSigner } from "@solana/kit";
 import { MAX_LEVELS, monthOf, type Seat } from "@nenos/client";
-import { buildClose, buildLoad, buildReturn, coSign, type Chain, STALE } from "./chain.ts";
+import { buildClose, buildLoad, buildReturn, coSign, isGone, type Chain, STALE } from "./chain.ts";
 import { Quota, Refused } from "./limits.ts";
 import { fromBase } from "./money.ts";
 import type { LoadRequest, Store, CardRow } from "./store.ts";
@@ -270,12 +270,13 @@ export class Loads {
       if (store.removing(card.org, card.seat, card.holderSeq)) leave(card);
       else held.push(card);
     }
+    const blockTime = this.#now() - (await chain.age().catch(() => Infinity));
     const seats = await chain.someSeats(held.map((card) => ({ org: card.org as Address, seat: card.seat })));
     held.forEach((card, i) => {
       const seat = seats[i];
       if (!seat) return page("cannot check who holds this card: its seat was not found", card.id);
       // This cannot be undone, and a node that is behind may show an earlier holder. The number only grows.
-      if (seat.holderSeq > card.holderSeq || (seat.holderSeq === card.holderSeq && seat.holder === EMPTY)) leave(card);
+      if (seat.holderSeq > card.holderSeq || (seat.holderSeq === card.holderSeq && isGone(seat, blockTime))) leave(card);
     });
   }
 
@@ -405,7 +406,8 @@ export class Loads {
       });
     }
     const seat = await chain.seat(r.org as Address, r.seat);
-    const gone = seat.holderSeq !== r.holderSeq || seat.holder !== r.holder || store.removing(r.org, r.seat, r.holderSeq);
+    // Someone whose time ran out is left to #findLeavers, which makes sure of it.
+    const gone = seat.holderSeq !== r.holderSeq || (seat.holder !== r.holder && seat.until === 0n) || store.removing(r.org, r.seat, r.holderSeq);
     if (gone) store.markLeaver(cardId); // the end of the sweep freezes it
     const next = r.kind === "card" && r.cardType === "standard" ? "switching" : "completed";
     store.move(r.id, "landed", next, { cardId });

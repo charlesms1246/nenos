@@ -318,6 +318,58 @@ test("when someone's time is over they cannot load, their card freezes for good,
   await assert.rejects(prepare("r4"), /Nobody is in this seat/);
 });
 
+test("a wrong clock of ours never freezes someone for good before their time is over on Solana", async () => {
+  const HOUR = 3_600_000;
+  const card = await c.card();
+  await c.place(2, c.member.address, BigInt(c.now() / 1000 + 3600));
+  const own = await c.card();
+  await tap(c, "r1", "50"); // still on its way when our clock jumps
+  const ahead = () => c.now() + 2 * HOUR;
+  const loads = c.restart({ now: ahead });
+  c.net.now = ahead;
+  c.net.age = 2 * HOUR; // what the last block looks like to us
+  await loads.sweep();
+  await loads.sweep();
+  await c.pass(120);
+  await loads.sweep();
+  assert.equal(state("r1"), "completed");
+  assert.equal(c.store.cards({ id: own })[0]!.left, false);
+  assert.equal((await c.vibed.card(own)).frozen, false);
+  assert.equal((await c.vibed.card(card)).frozen, true); // someone placed after them is no question of time
+  c.net.age = Infinity;
+  await loads.sweep();
+  assert.equal(c.store.cards({ id: own })[0]!.left, false);
+  // Our clock is right again, and the time runs out.
+  c.net.now = c.now;
+  c.net.age = 0;
+  await c.pass(3600 + 121);
+  await c.loads.sweep();
+  assert.equal((await c.vibed.card(own)).frozen, true);
+});
+
+test("someone in two seats loses only the one whose time is over", async () => {
+  await c.place(1, c.member.address);
+  const other = (await c.fake.control("/cards", { balance_usd: 0 })).id as string;
+  c.store.addCard({ id: other, org: c.org, seat: 1, holderSeq: 2, holder: c.member.address, type: "standard", frozenBy: null, left: false });
+  await c.place(2, c.member.address, BigInt(c.now() / 1000 + 60));
+  const card = await c.card();
+  await c.pass(60 + 121);
+  await c.loads.sweep();
+  assert.deepEqual(await Promise.all([card, other].map(async (id) => (await c.vibed.card(id)).frozen)), [true, false]);
+  assert.equal((await c.loads.prepare({ id: "r1", org: c.org, seat: 1, human: c.member.address, onCard: toBase("50") })).status, "sign");
+});
+
+test("money that lands as someone's time ends reaches the card, which then freezes", async () => {
+  await c.place(2, c.member.address, BigInt(c.now() / 1000 + 60));
+  const card = await c.card();
+  await tap(c, "r1", "50");
+  await c.pass(60 + 121);
+  await settle();
+  assert.equal(state("r1"), "completed");
+  const at = await c.vibed.card(card);
+  assert.deepEqual([at.frozen, fromBase(at.balance!)], [true, "50"]);
+});
+
 test("a stranger's tiny return does not block the real one", async () => {
   await c.card();
   await c.setTokens(c.service.address, 0n);

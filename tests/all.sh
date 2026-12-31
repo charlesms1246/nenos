@@ -52,7 +52,7 @@ run suite "tests/alarm" . node --test tests/alarm/*.test.ts
 run suite "demo live" apps/demo npm run test:live
 wait
 
-for name in attack features trial; do run suite "tests/web $name" . node --test tests/web/$name.test.ts; done
+for name in attack features trial until; do run suite "tests/web $name" . node --test tests/web/$name.test.ts; done
 run suite "tests/demo" . node --test tests/demo/*.test.ts
 wait
 

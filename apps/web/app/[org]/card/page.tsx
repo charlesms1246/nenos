@@ -54,6 +54,7 @@ export default async function MyCard({ params, searchParams }: { params: Promise
 
       <div className="split card-page">
         <div className="stack">
+          {seat.until && <p className="notice">Your last day in this seat is {new Date(seat.until - 1).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })} (UTC). After it you cannot load, and your card is frozen. What is on the card then cannot be moved back.</p>}
           {card?.switchingOn && <p className="notice">Your card is switching on. This can take a few minutes. You can load it again after that.</p>}
           {seat.leaving && <p className="notice">You are being removed from this seat, so you cannot load.</p>}
           {view && seat.open && !seat.leaving && !card?.switchingOn && !card?.frozen && (

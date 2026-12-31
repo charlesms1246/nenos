@@ -14,6 +14,7 @@ import {
 
 // Phantom may add this program's read-only checks to a transaction it signs.
 const LIGHTHOUSE = address("L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95");
+const NOBODY = address("11111111111111111111111111111111");
 const COMPUTE_BUDGET = address("ComputeBudget111111111111111111111111111111");
 
 export interface Lifetime { blockhash: Blockhash; lastValidBlockHeight: bigint }
@@ -70,10 +71,16 @@ export function glance(chain: Chain): Chain {
   return { ...chain, org: async (org) => (await look(org)).org, seatPath: async (org, seat) => pathIn((await look(org)).seats, seat) };
 }
 
-/** Our clock may run ahead of Solana's, and a leaver's card stays frozen for good. */
+/** Block times are estimates, and two nodes can be a little apart. */
 const GRACE = 2 * 60_000;
+/**
+ * The holder is gone for certain, for what cannot be undone. `blockTime` is the time of a final block from before the seat
+ * was read. Our own clock may be wrong, and only a block can show that nobody can give more time any more.
+ */
+export const isGone = (seat: Seat, blockTime: number) =>
+  seat.holder === NOBODY && (seat.until === 0n || (Number.isFinite(blockTime) && timeOver(seat, blockTime - GRACE)));
 /** Someone whose time in the seat is over is gone, although the chain still names them. Everything here reads seats through this. */
-export const present = (seat: Seat, now = Date.now()): Seat => (timeOver(seat, now - GRACE) ? { ...seat, holder: address("11111111111111111111111111111111") } : seat);
+export const present = (seat: Seat, now = Date.now()): Seat => (timeOver(seat, now) ? { ...seat, holder: NOBODY } : seat);
 
 export function rpcChain(rpc: Rpc<SolanaRpcApi>, mint: Address): Chain {
   const commitment = "finalized";

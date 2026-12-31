@@ -213,7 +213,7 @@ async function main() {
 
     const seats = await readSeats();
     const show = (seat: Seat, depth: number) => {
-      const marks = [seat.canManage && "manages", !seat.active && "CLOSED", seat.until !== 0n && `until ${new Date(Number(seat.until) * 1000).toISOString().slice(0, 16)} UTC`].filter(Boolean).join(", ");
+      const marks = [seat.canManage && "manages", !seat.active && "CLOSED", seat.until !== 0n && `until ${new Date(Math.min(Number(seat.until), 253_402_300_799) * 1000).toISOString().slice(0, 16)} UTC`].filter(Boolean).join(", ");
       console.log(`${"  ".repeat(depth)}Seat ${seat.seatId}.${seat.holderSeq}  ${who(seat.holder)}${marks && `  (${marks})`}`);
       console.log(`${"  ".repeat(depth)}  this month ${usdc(spentNow(seat))} of ${usdc(seat.limit)}, up to ${usdc(seat.signMax)} per load`);
       for (const child of seats) if (child.seatId !== 0 && child.parent === seat.seatId) show(child, depth + 1);
