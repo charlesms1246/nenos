@@ -1,10 +1,10 @@
 # Nenos
 
-**Fire a manager. The team keeps working.**
+**One company account. A card for everyone.**
 
 A company puts USDC in one account on Solana. Budgets branch out from it as a tree of seats. Everyone gets their own [Vibed](https://vibed.cards) virtual card, and a Solana program checks every limit above a seat before a dollar leaves the company account.
 
-The budget belongs to the seat, not to the person in it. Remove a manager and their team keeps loading. Their replacement takes the same seat, with the same limit and what was already loaded this month.
+Small loads need nobody else. Larger ones go to the first person above who may sign for that much. Budgets belong to seats, so when people join, move or leave, the seat keeps its limit and the team below carries on.
 
 **[Try it with test money](https://nenos.charlesms.dev)**: no wallet and no sign-up. You get a made-up company and play everyone in it. In this public demo, a stand-in takes the place of Vibed.
 
@@ -66,10 +66,8 @@ document.cookie = "nenos=<token>"
 Run the tests from the main folder:
 
 ```sh
-(cd tests/cpi-caller && cargo build-sbf)
-(cd tests/program && npm install && npm test)
-(cd apps/card-service && pnpm test && pnpm test:live)
-node --test tests/card-service/*.test.ts tests/alarm/*.test.ts
+CHROMIUM="<a Chromium-based browser>" tests/all.sh   # everything but the two below
+(cd tests/cpi-caller && cargo build-sbf) && (cd tests/program && npm install && npm test)
 (cd tests/squads && npm install && npm test)   # needs the internet: reads the Squads program from devnet
 ```
 
