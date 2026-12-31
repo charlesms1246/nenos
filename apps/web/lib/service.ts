@@ -30,6 +30,7 @@ export async function callService<T>(method: string, path: string, body?: unknow
     throw new ServiceError(503, "The card service did not answer. Try again in a moment.");
   }
   const answer = await response.json().catch(() => ({}));
+  if (response.status === 401 && token) throw new ServiceError(401, "Your sign-in has ended. Go back to the first page to go on.");
   if (!response.ok) throw new ServiceError(response.status, answer.error ?? "The card service could not do this.");
   return answer as T;
 }
