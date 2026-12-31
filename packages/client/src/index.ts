@@ -16,3 +16,4 @@ export {
 export { getSetHolderInstructionDataDecoder, SET_HOLDER_DISCRIMINATOR } from "./generated/instructions/setHolder.ts";
 export * from "./seats.ts";
 export { connect } from "./rpc.ts";
+export { readCalls, type NenosCall } from "./instructions.ts";

@@ -11,7 +11,6 @@ import {
   compileTransaction,
   createKeyPairSignerFromBytes,
   createNoopSigner,
-  createSolanaRpc,
   createTransactionMessage,
   fetchEncodedAccount,
   getAddressDecoder,
@@ -29,6 +28,7 @@ import {
   type TransactionSigner,
 } from "@solana/kit";
 import {
+  connect,
   fetchAllSeat,
   fetchOrg,
   fetchSeat,
@@ -48,10 +48,12 @@ import {
   setSeatZeroHolder,
   setSeatZeroTerms,
 } from "@nenos/client/owner";
+import { parseMonth, readMonth } from "./summary.ts";
 
 const HELP = `nenos-owner <command> --rpc <url> --org <address> [options]
 
   status                          balance, seats, limits and recent loads
+  summary        [--month 2026-12]         loads, people, changes and withdrawals of one month (UTC)
   withdraw       --amount <usdc|all> [--to <wallet or USDC account>]   default: your own wallet
   propose-owner  --new <wallet|none>       none cancels
   accept-owner                             run by the new owner
@@ -83,7 +85,7 @@ const { values: options, positionals } = (() => {
         help: { type: "boolean" }, rpc: { type: "string" }, org: { type: "string" }, keypair: { type: "string" },
         unsigned: { type: "boolean" }, mint: { type: "string" }, amount: { type: "string" }, to: { type: "string" },
         new: { type: "string" }, seat: { type: "string" }, holder: { type: "string" }, limit: { type: "string" },
-        "sign-max": { type: "string" }, "can-manage": { type: "string" }, open: { type: "boolean" }, close: { type: "boolean" },
+        month: { type: "string" }, "sign-max": { type: "string" }, "can-manage": { type: "string" }, open: { type: "boolean" }, close: { type: "boolean" },
       },
     });
   } catch (error) {
@@ -134,7 +136,7 @@ async function main() {
 
   const rpcUrl = need("rpc");
   if (!URL.canParse(rpcUrl)) throw new Refused("--rpc must be a full address such as https://...");
-  const rpc = createSolanaRpc(rpcUrl);
+  const rpc = connect(rpcUrl);
   const org = toAddress("org", need("org"));
   const { data: orgData } = await fetchOrg(rpc, org, { commitment: "confirmed" });
 
@@ -151,6 +153,58 @@ async function main() {
     throw new Refused("This organisation has no USDC vault on this network");
   }
 
+  const seatAddresses = () => Promise.all(Array.from({ length: orgData.nextSeat }, (_, id) => findSeatPda(org, id)));
+  async function readSeats() {
+    const addresses = await seatAddresses();
+    const seats: Seat[] = [];
+    for (let i = 0; i < addresses.length; i += 100) {
+      const page = await fetchAllSeat(rpc, addresses.slice(i, i + 100), { commitment: "confirmed" });
+      seats.push(...page.map((s) => s.data));
+    }
+    return seats;
+  }
+  const minute = (time: Date) => `${time.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+
+  if (command === "summary") {
+    const text = options.month ?? new Date().toISOString().slice(0, 7);
+    const month = parseMonth(text);
+    if (!month) throw new Refused("--month must be this month or an earlier one, such as 2026-12");
+    const { vault, balance } = await findVault();
+    const sum = await readMonth({ rpc, org, vault, month, seatAt: await seatAddresses(), readSeats, usdc, none: NONE, progress: console.error });
+    const seats = await readSeats();
+
+    console.log(`Summary of ${text}, months in UTC, read from Solana only`);
+    console.log(`Organisation   ${org}`);
+    console.log(`In the vault   ${usdc(balance)} now`);
+    for (const gap of sum.gaps) console.log(`\nINCOMPLETE. ${gap}`);
+    if (sum.gaps.length) {
+      console.log("Try another --rpc: some providers keep the full history.");
+      process.exitCode = 2;
+    }
+
+    const list = <T>(title: string, items: T[], line: (item: T) => string) => {
+      console.log(`\n${title}`);
+      for (const item of items) console.log(`  ${line(item)}`);
+      if (!items.length) console.log("  none");
+    };
+    console.log("\nLoaded, fees included and returned money taken off");
+    const show = (seat: Seat, depth: number) => {
+      const { own, below, loads } = sum.seats[seat.seatId]!;
+      const children = seats.filter((s) => s.seatId !== 0 && s.parent === seat.seatId);
+      console.log(`  ${"  ".repeat(depth)}Seat ${seat.seatId}  ${usdc(below)}${children.length || own !== below ? ` with everything below, ${usdc(own)} in this seat` : ""}, ${loads} ${loads === 1 ? "load" : "loads"}`);
+      for (const child of children) show(child, depth + 1);
+    };
+    show(seats[0], 0);
+    list(`Largest loads (${Math.min(5, sum.loads.length)} of ${sum.loads.length})`, [...sum.loads].sort((a, b) => (a.amount < b.amount ? 1 : a.amount > b.amount ? -1 : 0)).slice(0, 5),
+      (l) => `${minute(l.time)}  seat ${l.seat}  ${usdc(l.amount)}  signed by ${l.human}${l.ownLoad ? "" : ", from above"}  to ${l.to}\n    ${l.signature}`);
+    list("People placed or removed", sum.people, (p) => `${minute(p.time)}  seat ${p.seat}  ${p.holder === NONE ? "emptied" : `${p.holder} placed`}  by ${p.by}`);
+    list("Changes of seats, limits and owner", sum.changes, (c) => `${minute(c.time)}  ${c.text}  by ${c.by}`);
+    list("Money returned to the vault", sum.returned, (r) => `${minute(r.time)}  seat ${r.seat ?? "unknown"}  ${usdc(r.amount)}${r.thisMonth ? "" : ", for a load of an earlier month"}\n    ${r.signature}`);
+    list("Withdrawals by the owner", sum.withdrawals, (w) => `${minute(w.time)}  ${usdc(w.amount)}  to ${w.to}\n    ${w.signature}`);
+    console.log("\nNames of people and seats are not on Solana, so this shows seat numbers and wallets.");
+    return;
+  }
+
   if (command === "status") {
     const { vault, balance } = await findVault();
     console.log(`Organisation   ${org}`);
@@ -159,12 +213,7 @@ async function main() {
     console.log(`Vault          ${vault}`);
     console.log(`In the vault   ${usdc(balance)}\n`);
 
-    const addresses = await Promise.all(Array.from({ length: orgData.nextSeat }, (_, id) => findSeatPda(org, id)));
-    const seats: Seat[] = [];
-    for (let i = 0; i < addresses.length; i += 100) {
-      const page = await fetchAllSeat(rpc, addresses.slice(i, i + 100), { commitment: "confirmed" });
-      seats.push(...page.map((s) => s.data));
-    }
+    const seats = await readSeats();
     const show = (seat: Seat, depth: number) => {
       const marks = [seat.canManage && "manages", !seat.active && "CLOSED"].filter(Boolean).join(", ");
       console.log(`${"  ".repeat(depth)}Seat ${seat.seatId}.${seat.holderSeq}  ${who(seat.holder)}${marks && `  (${marks})`}`);
@@ -187,8 +236,7 @@ async function main() {
       const loads = found.map((f) => getLoadRecordDecoder().decode(Buffer.from(f.account.data[0], "base64")));
       loads.sort((a, b) => Number(b.createdAt - a.createdAt));
       for (const l of loads) {
-        const time = new Date(Number(l.createdAt) * 1000).toISOString().slice(0, 16).replace("T", " ");
-        console.log(`  ${time} UTC  seat ${l.seatId}.${l.holderSeq}  ${usdc(l.amountLeft)} not returned  to ${l.payAddress}`);
+        console.log(`  ${minute(new Date(Number(l.createdAt) * 1000))}  seat ${l.seatId}.${l.holderSeq}  ${usdc(l.amountLeft)} not returned  to ${l.payAddress}`);
       }
       if (!loads.length) console.log("  none");
     } catch (error) {

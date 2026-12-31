@@ -15,6 +15,8 @@ export { getProposeOwnerInstruction } from "./generated/instructions/proposeOwne
 export { getSetSignerInstructionAsync } from "./generated/instructions/setSigner.ts";
 export { getWithdrawInstructionAsync } from "./generated/instructions/withdraw.ts";
 
+export { NenosInstruction, parseNenosInstruction } from "./generated/programs/index.ts";
+
 type OnSeatZero<T> = Omit<T, "org" | "seat" | "signerIndex"> & { org: Address };
 
 export async function setSeatZeroHolder(input: OnSeatZero<SetHolderInput>) {

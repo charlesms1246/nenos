@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createServer } from "node:http";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -15,7 +16,7 @@ import {
   partiallySignTransaction, setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash,
   type Address, type Instruction, type KeyPairSigner, type Transaction,
 } from "@solana/kit";
-import { createSeat, fetchOrg, fetchSeat, findOrgPda, findSeatPda, findUsdcAccount, getCreateOrgInstructionAsync, NENOS_PROGRAM_ADDRESS } from "@nenos/client";
+import { createSeat, load, returnLoad, fetchOrg, fetchSeat, findLoadRecordPda, findOrgPda, findSeatPda, findUsdcAccount, getCreateOrgInstructionAsync, NENOS_PROGRAM_ADDRESS } from "@nenos/client";
 import { getInitConfigInstructionAsync } from "@nenos/client/owner";
 
 const TOKEN = address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
@@ -28,6 +29,7 @@ const dir = mkdtempSync(join(tmpdir(), "nenos-owner-"));
 const usd = (n: number) => BigInt(n) * 1_000_000n;
 
 let validator: ReturnType<typeof spawn>;
+let cardSigner: KeyPairSigner;
 let owner: KeyPairSigner, nextOwner: KeyPairSigner, stranger: KeyPairSigner;
 let mint: Address, org: Address, vault: Address;
 
@@ -49,11 +51,11 @@ async function submit(tx: Transaction) {
   }
   assert.fail("not confirmed");
 }
-async function send(instruction: Instruction) {
+async function send(instruction: Instruction, ...others: KeyPairSigner[]) {
   const { value } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send();
   const message = appendTransactionMessageInstructions([instruction], setTransactionMessageLifetimeUsingBlockhash(value,
     setTransactionMessageFeePayer(owner.address, createTransactionMessage({ version: "legacy" }))));
-  await submit(await partiallySignTransaction([owner.keyPair], compileTransaction(message)));
+  await submit(await partiallySignTransaction([owner, ...others].map((k) => k.keyPair), compileTransaction(message)));
 }
 const mintTo = (to: Address, amount: bigint) => {
   const data = new Uint8Array(9);
@@ -65,8 +67,8 @@ const mintTo = (to: Address, amount: bigint) => {
 };
 const tokens = async (account: Address) => BigInt((await rpc.getTokenAccountBalance(account, { commitment: "confirmed" }).send()).value.amount);
 
-async function tool(args: string[], { key = "owner.json", answer = "yes\n" } = {}) {
-  const common = ["--rpc", url, "--org", org, "--mint", mint];
+async function tool(args: string[], { key = "owner.json", answer = "yes\n", at = url } = {}) {
+  const common = ["--rpc", at, "--org", org, "--mint", mint];
   const child = spawn(process.execPath, [new URL("../src/main.ts", import.meta.url).pathname, ...args, ...common, ...(key ? ["--keypair", join(dir, key)] : [])]);
   let out = "", err = "";
   child.stdout.on("data", (d) => (out += d));
@@ -108,9 +110,10 @@ before(async () => {
   }
 
   const [programData] = await getProgramDerivedAddress({ programAddress: LOADER, seeds: [getAddressEncoder().encode(NENOS_PROGRAM_ADDRESS)] });
-  // The card service signer is a key nobody holds: no server of ours takes part below.
+  // No server of ours takes part below. The test itself holds the card service's key, to make loads for the summary.
   const nobody = (await generateKeyPairSigner()).address;
-  await send(await getInitConfigInstructionAsync({ upgradeAuthority: owner, payer: owner, programData, admin: nobody, signer: nobody }));
+  cardSigner = await generateKeyPairSigner();
+  await send(await getInitConfigInstructionAsync({ upgradeAuthority: owner, payer: owner, programData, admin: nobody, signer: cardSigner.address }));
   const orgId = 42n;
   [org] = await findOrgPda({ orgId });
   await send(await getCreateOrgInstructionAsync({ owner, payer: owner, mint, orgId, limit: usd(1000), signMax: usd(500), holder: ZERO }));
@@ -169,6 +172,67 @@ test("an unsigned transaction can be signed elsewhere and lands", async () => {
   assert.deepEqual(Object.entries(tx.signatures), [[owner.address, null]]);
   await submit(await partiallySignTransaction([owner.keyPair], tx));
   assert.equal(await tokens(vault), usd(1200));
+});
+
+test("the monthly summary comes from the chain alone and says when history is missing", { timeout: 90_000 }, async () => {
+  await succeeds(["set-holder", "--seat", "1", "--holder", stranger.address]);
+  await succeeds(["set-terms", "--seat", "1", "--sign-max", "100", "--open"]);
+  const pay = async (human: KeyPairSigner, path: number[], holderSeq: number, amount: bigint) => {
+    const to = await generateKeyPairSigner();
+    await send(await load({ cardService: cardSigner, human, payer: owner, org, mint, payAddress: to.address, destination: await findUsdcAccount(to.address, mint), path, amount, holderSeq, signerIndex: 0 }), cardSigner, human);
+    return to;
+  };
+  await pay(stranger, [1, 0], 2, usd(60));
+  await pay(nextOwner, [0], 1, 25_250_000n);
+  const failed = await pay(stranger, [1, 0], 2, usd(40));
+  const [record] = await findLoadRecordPda({ payAddress: failed.address });
+  await send(await returnLoad({ sourceAuthority: failed, source: await findUsdcAccount(failed.address, mint), load: record, org, mint, path: [1, 0], amount: usd(40) }), failed);
+
+  // A Solana server between the tool and the node, which can lose things or say that everything is older.
+  let lose = "", age = 0, largest = "";
+  const proxy = createServer(async (req, res) => {
+    const body = Buffer.concat(await req.toArray());
+    const answer = JSON.parse(await (await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body })).text());
+    const { method } = JSON.parse(body.toString());
+    if (method === "getSignaturesForAddress") {
+      if (lose === "old") answer.result = answer.result.slice(0, 4);
+      for (const s of answer.result) s.blockTime -= age;
+      if (lose === "one") answer.result = answer.result.filter((s: { signature: string }) => s.signature !== largest);
+    }
+    if (method === "getTransaction" && lose === "bodies") answer.result = null;
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(answer));
+  });
+  await new Promise<void>((done) => proxy.listen(PORT + 5, "127.0.0.1", done));
+  const at = `http://127.0.0.1:${PORT + 5}`;
+  const month = (shift = 0) => new Date(Date.now() - shift * 1000).toISOString().slice(0, 7);
+  try {
+    const out = await succeeds(["summary", "--month", month()], { key: "" });
+    assert.doesNotMatch(out, /INCOMPLETE/);
+    assert.match(out, /Seat 0  85\.25 USDC with everything below, 25\.25 USDC in this seat, 1 load\n/);
+    assert.match(out, /    Seat 1  60\.00 USDC, 2 loads\n/);
+    assert.match(out, /Largest loads \(3 of 3\)\n.*seat 1  60\.00 USDC.*\n.*\n.*seat 1  40\.00 USDC.*\n.*\n.*seat 0  25\.25 USDC/);
+    assert.match(out, new RegExp(`seat 1  ${stranger.address} placed  by ${owner.address}[^]*seat 1  emptied  by ${owner.address}`));
+    assert.match(out, /Seat 0: monthly limit now 750\.50 USDC  by/);
+    assert.match(out, /Seat 1: now up to 20\.00 USDC per load, may manage now, closed  by/);
+    assert.match(out, /Money returned to the vault\n.*seat 1  40\.00 USDC\n/);
+    assert.match(out, /Withdrawals by the owner\n.*34\.56 USDC  to/);
+
+    largest = /Largest loads.*\n.*\n\s+(\S+)/.exec(out)![1]!;
+    for (const [kind, says] of [["old", /INCOMPLETE\. .*does not keep the whole history/], ["bodies", /INCOMPLETE/], ["one", /INCOMPLETE\. .*do not add up/]] as const) {
+      lose = kind;
+      const cut = await tool(["summary"], { key: "", at });
+      assert.equal(cut.code, 2, kind);
+      assert.match(cut.out, says);
+    }
+    // The same history in an earlier month belongs to that month only.
+    [lose, age] = ["", 40 * 86_400];
+    assert.match(await succeeds(["summary", "--month", month(age)], { key: "", at }), /Seat 0  85\.25 USDC/);
+    assert.match(await succeeds(["summary", "--month", "2020-01"], { key: "", at }), /Seat 0  0\.00 USDC[^]*Largest loads \(0 of 0\)\n  none/);
+    for (const wrong of ["2026-13", "12-2026", "2999-01"]) assert.match((await tool(["summary", "--month", wrong], { key: "" })).err, /--month must be/);
+  } finally {
+    proxy.close();
+  }
+  await mintTo(vault, 85_250_000n); // as before, for the next test
 });
 
 test("a new owner takes over, then empties the vault", async () => {
