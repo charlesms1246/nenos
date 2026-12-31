@@ -17,7 +17,7 @@ export const Price = ({ quote }: { quote: Quote }) => (
     {toUnits(quote.price.cardPrice) !== 0n && <><dt>Price of the card</dt><dd>{money(quote.price.cardPrice)}</dd></>}
     <dt>Vibed fee</dt><dd>{money(quote.price.vibedFee)}</dd>
     <dt>Nenos fee</dt><dd>{money(quote.price.ourFee)}</dd>
-    <dt className="total">Leaves the company vault</dt><dd className="total">{money(quote.total)}</dd>
+    <dt className="total">Leaves the company account</dt><dd className="total">{money(quote.total)}</dd>
   </dl>
 );
 

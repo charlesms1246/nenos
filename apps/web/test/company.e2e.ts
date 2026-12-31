@@ -22,7 +22,7 @@ test("a company from nothing, with the at-risk figure right at each step", { tim
   await owner.getByRole("link", { name: "Create a company" }).click();
   await owner.getByLabel("Company name").fill("Harbour Studio");
   await owner.getByLabel("Short code").fill("harb");
-  await owner.getByLabel("Most that can leave the vault").fill("500");
+  await owner.getByLabel("Most that can leave the company account").fill("500");
   await owner.getByLabel("Largest single load").fill("200");
   await owner.getByLabel("Title").fill("Studio manager");
   await owner.getByLabel("Someone else").check();
@@ -97,7 +97,7 @@ test("a company from nothing, with the at-risk figure right at each step", { tim
   const payment = (await local.fake.control("/state")).payments.find((p: { amount_usd: number }) => p.amount_usd === 33);
   await local.fake.control(`/payments/${payment.id}`, { outcome: "failed" });
   await member.getByRole("button", { name: "Sign and load" }).click();
-  await member.getByText("failed, returned to the vault. You can load again").waitFor(CHANGE);
+  await member.getByText("failed, returned to the company account. You can load again").waitFor(CHANGE);
   await on.shoot(member, "failed-load");
   assert.deepEqual(await riskOf(lead), settled);
 

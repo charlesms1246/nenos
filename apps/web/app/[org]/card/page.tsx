@@ -18,7 +18,7 @@ export const metadata: Metadata = { title: "My card" };
 
 const STATES: Record<LoadState, string> = {
   quoted: "not taken by Solana. Nothing was paid, and you can ask again", sent: "sending", landed: "on its way", switching: "card is switching on", completed: "on the card",
-  owed: "failed, being returned to the vault", returned: "failed, returned to the vault. You can load again", dropped: "not made",
+  owed: "failed, being returned to the company account", returned: "failed, returned to the company account. You can load again", dropped: "not made",
 };
 /** Set when the site runs on a public test cluster. A local node has no page on the explorer. */
 const CLUSTER = process.env.SOLANA_CLUSTER === "devnet" ? "devnet" : null;
@@ -60,7 +60,7 @@ export default async function MyCard({ params, searchParams }: { params: Promise
           {card?.switchingOn && <p className="notice">Your card is switching on. This can take a few minutes. You can load it again after that.</p>}
           {seat.leaving && <p className="notice">You are being removed from this seat, so you cannot load.</p>}
           {view && seat.open && !seat.leaving && !card?.switchingOn && !card?.frozen && (
-            <section className="panel">
+            <section className="panel" id="load">
               <h2>{card ? "Load the card" : "Order your virtual card"}</h2>
               <LoadCard org={org} seat={seat.id} wallet={wallet} limits={limits} order={!card} waiting={rows.some((r) => r.load?.state === "sent" || r.load?.state === "landed")} onlineOnly={demoOn()} />
             </section>

@@ -1,8 +1,8 @@
 import "server-only";
 import { toUnits } from "./money.ts";
 import type { World } from "@nenos/demo/world";
-import { getCompany } from "./company.ts";
-import { getDemo, getOpenRemovals, getRequests, saveCompany, saveDemo, savePerson, saveTitle } from "./db.ts";
+import { belongs, getCompany } from "./company.ts";
+import { getDemo, getMadeUp, getNames, getOpenRemovals, getRequests, saveCompany, saveDemo, savePerson, saveTitle } from "./db.ts";
 
 // The public trial. It exists only when DEMO_URL is set.
 export const demoOn = () => !!process.env.DEMO_URL;
@@ -29,7 +29,7 @@ export async function takeCompany(): Promise<DemoCompany | string> {
   world.titles.forEach((title, seat) => saveTitle(world.org, seat, title));
   for (const p of world.people) if (p.seat !== null) savePerson(world.org, p.seat, 1, p.name, p.address);
   const company = await getCompany(world.org);
-  saveDemo({ org: world.org, manager: at(MANAGER), next: world.people.find((p) => p.seat === null)!.address, loaded: String(company!.seats[MEMBER].spent) }, world.people.map((p) => p.address));
+  saveDemo({ org: world.org, manager: at(MANAGER), next: world.people.find((p) => p.seat === null)!.address, loaded: String(company!.seats[MEMBER].spent) }, world.people);
   // The owner's key stays behind: nothing on this site needs it.
   return { org: world.org, people: world.people.map(({ name, seat, address, key }) => ({ name, seat, address, key })) };
 }
@@ -52,4 +52,12 @@ export async function demoStep(org: string): Promise<number | null> {
   const asked = getRequests(org, MEMBER, member.holderSeq).filter((r) => (toUnits(r.total) ?? 0n) > member.signMax);
   if (asked.some((r) => !r.needs_approval || r.declined_by)) return 3;
   return asked.length ? 2 : 1;
+}
+
+/** Why a made-up person sees nothing of their company. Null for everyone who has a seat, and for real people. */
+export async function whySeatless(wallet: string): Promise<string | null> {
+  const person = demoOn() && getMadeUp(wallet), company = person && await getCompany(person.org);
+  if (!company || belongs(company, wallet)) return null;
+  const name = person.name.split(" ")[0];
+  return getNames(person.org).wallets.has(wallet) ? `${name} was removed and sees nothing of this company any more.` : `${name} has no seat yet. Act as Priya and put ${name} in one.`;
 }

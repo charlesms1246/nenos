@@ -36,7 +36,7 @@ export function Purchases({ view, csv, of }: { view: CardView; csv?: string; of:
                 <td>{r.description}{r.status !== "success" && <small>{r.status}{r.declineReason && r.declineReason.toLowerCase() !== r.status && `: ${r.declineReason}`}</small>}{atGiftCardSeller(r) && <small className="flag">Known gift-card seller</small>}
                   {(category || note) && <small>{[category, note].filter(Boolean).join(": ")}</small>}
                   {files && receipt && <small><a href={receiptUrl(which)} download aria-label={`Download the receipt for ${r.description}`}>Receipt</a></small>}
-                  {change && wasPaid(r) && <PurchaseNote which={which} shop={r.description} note={note} category={category} receipt={!files ? null : !receipt ? "none" : receipt === wallet ? "mine" : "theirs"} />}
+                  {change && wasPaid(r) && <>{" "}<PurchaseNote which={which} shop={r.description} note={note} category={category} receipt={!files ? null : !receipt ? "none" : receipt === wallet ? "mine" : "theirs"} /></>}
                 </td>
                 <td className="num">{amount > 0n ? `+${dollars(amount)}` : dollars(-amount)}</td>
               </tr>

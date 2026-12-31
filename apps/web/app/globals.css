@@ -216,7 +216,7 @@ input[type=range]::-webkit-slider-thumb { appearance: none; width: 20px; height:
 .does { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 64px 96px; } .does h2 { position: sticky; top: 48px; align-self: start; }
 .does ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 72px 56px; } .does li:nth-child(even) { translate: 0 56px; } .does ul { padding-bottom: 56px; }
 .does h3 { font: 500 16px/1.4 var(--code); color: var(--green); margin-bottom: 10px; } .does li p { font-size: 18px; }
-.honest { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); gap: 56px 96px; } .honest ul { margin-top: 32px; display: grid; gap: 14px; font-size: 20px; letter-spacing: -.01em; } .honest li { display: flex; gap: 14px; } .honest li::before { content: ""; flex: none; width: 13px; height: 13px; margin-top: 9px; background: var(--add); }
+.honest { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); gap: 56px 96px; } .honest ul { margin-top: 32px; display: grid; gap: 14px; font-size: 20px; letter-spacing: -.01em; } .honest ul + p { margin-top: 40px; } .honest li { display: flex; gap: 14px; } .honest li::before { content: ""; flex: none; width: 13px; height: 13px; margin-top: 9px; background: var(--add); }
 .own { display: grid; gap: 18px; align-content: start; } .own h2 { font-size: 26px; letter-spacing: -.03em; }
 @supports (animation-timeline: view()) { @media (prefers-reduced-motion: no-preference) {
   .does li, .slip, .ask-for > *, .honest li, .band h2 { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 90%; } @keyframes rise { from { opacity: .25; transform: translateY(28px); } }

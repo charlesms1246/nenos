@@ -4,10 +4,11 @@ import { readFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 import { generateKeyPairSigner } from "@solana/kit";
 import type { Page } from "playwright-core";
+import { A_DAY } from "../lib/visits.ts";
 import { CHANGE, cents, startSite, type Site } from "./site.ts";
 
 let on: Site;
-before(async () => { on = await startSite(1400, { companies: 5 }); }, { timeout: 170_000 });
+before(async () => { on = await startSite(1400, { companies: 6 }); }, { timeout: 170_000 });
 after(async () => {
   await on?.stop();
   assert.deepEqual(on?.blocked, [], "the security policy stopped something on our own pages");
@@ -83,6 +84,7 @@ async function visit(width: number): Promise<Page> {
   await page.locator(".badge", { hasText: "NWND-0001.2" }).waitFor(CHANGE);
 
   await bar.getByText("That was it").waitFor();
+  assert.equal(await bar.getByRole("link", { name: "See what was tested" }).getAttribute("href"), "/proof");
   await shoot("trial-end");
   // Sam's budget and card are as before, and a larger load now goes to the new person in the seat.
   await bar.getByRole("button", { name: "Sam", exact: true }).click();
@@ -116,11 +118,18 @@ describe("the trial", { concurrency: true }, () => {
     await bar.getByRole("button", { name: "Close the steps" }).click();
     await bar.getByRole("button", { name: "Show the steps" }).waitFor();
     await bar.getByRole("button", { name: "End the trial" }).click();
+    const ending = page.getByRole("dialog", { name: "End the trial?" });
+    await ending.getByText("This test company cannot be opened again.").waitFor();
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/trial-ending-${width}.png` });
+    await ending.getByRole("button", { name: "Stay in the trial" }).click();
+    assert.ok(await page.evaluate(() => sessionStorage.getItem("nenos-demo")));
+    await bar.getByRole("button", { name: "End the trial" }).click();
+    await ending.getByRole("button", { name: "End the trial" }).click();
     await page.getByRole("button", { name: "Try it with test money" }).waitFor();
     assert.equal(await page.evaluate(() => sessionStorage.getItem("nenos-demo")), null);
   });
 
-  /** A visitor from another address, because one address may take three companies a day. */
+  /** Each from an address of their own. */
   const begin = async (address: string) => {
     const page = await on.visitor();
     await page.setExtraHTTPHeaders({ "x-forwarded-for": address });
@@ -141,6 +150,44 @@ describe("the trial", { concurrency: true }, () => {
     await page.getByRole("button", { name: "Empty 1 seat" }).click();
     await page.getByRole("button", { name: "Keep everyone listed and finish" }).click(CHANGE);
     await bar.getByText("Put Leo in the seat.").waitFor(CHANGE);
+    await bar.getByRole("button", { name: "Maya" }).click();
+    await page.getByText("Maya was removed and sees nothing of this company any more.").waitFor();
+    // A page that does not exist is still just that for someone with a seat.
+    await bar.getByRole("button", { name: "Priya", exact: true }).click();
+    await page.locator(".me", { hasText: "Priya Nair" }).waitFor({ state: "attached" });
+    await page.goto(`${on.site}/nothing`);
+    await page.getByRole("heading", { name: "Nothing here for you" }).waitFor();
+  });
+  test("Leo has no seat, answers an invite in the same tab, and gets one", { timeout: 150_000 }, async () => {
+    const { page, bar } = await begin("198.51.100.4");
+    await bar.getByRole("button", { name: "Leo" }).click();
+    await page.getByText("Leo has no seat yet. Act as Priya and put Leo in one.").waitFor();
+    await on.shoot(page, "trial-leo-no-seat");
+    await bar.getByRole("button", { name: "Priya", exact: true }).click();
+    await page.getByRole("link", { name: /^Test engineer/ }).click();
+    await page.getByRole("button", { name: "Make an invite link" }).click();
+    await page.getByText("and act as Leo.").waitFor();
+    await on.shoot(page, "trial-leo-link");
+    await page.getByRole("link", { name: "open the link in this tab" }).click();
+    await page.getByRole("heading", { name: "Join a test company" }).waitFor();
+    const link = page.url();
+    await bar.getByRole("button", { name: "Leo" }).click();
+    await bar.getByText("You are Leo").waitFor();
+    assert.equal(page.url(), link, "switching left the invite");
+    await page.getByLabel("Your name").fill("Leo Marchetti");
+    await page.getByRole("button", { name: "Send my name and address" }).click();
+    await page.getByRole("heading", { name: "One step left" }).waitFor();
+    await bar.getByRole("button", { name: "Priya", exact: true }).click();
+    await page.getByRole("heading", { name: "Someone answered this invite" }).waitFor();
+    await on.shoot(page, "trial-leo-answered");
+    await page.getByRole("link", { name: "Open the seat" }).click();
+    await page.getByRole("button", { name: "Place someone" }).click();
+    await page.getByLabel("confirmed this whole address").check();
+    await page.getByRole("button", { name: "Sign and place" }).click();
+    await page.getByRole("link", { name: "Remove Leo Marchetti" }).waitFor(CHANGE);
+    await bar.getByRole("button", { name: "Leo" }).click();
+    await page.locator(".me", { hasText: "Leo Marchetti" }).waitFor({ state: "attached" });
+    assert.ok(page.url().endsWith(JSON.parse((await page.evaluate(() => sessionStorage.getItem("nenos-demo")))!).org));
   });
   test("a request that Maya declines counts as answered", { timeout: 150_000 }, async () => {
     const { page, bar } = await begin("198.51.100.2");
@@ -188,12 +235,22 @@ describe("the trial", { concurrency: true }, () => {
 test("when no company is ready, a visitor is told so and may keep asking", { timeout: 60_000 }, async () => {
   const page = await on.visitor();
   await page.goto(on.site);
-  for (let n = 0; n < 4; n++) {
+  for (let n = 0; n <= A_DAY; n++) {
     const answered = page.waitForResponse((r) => r.request().method() === "POST");
     await page.getByRole("button", { name: "Try it with test money" }).click();
     await answered;
     await page.getByText("The next test company is being made. Try again in a few minutes.").waitFor();
   }
+  // The same answer, changed into the one for a connection that had its share.
+  await page.route("**/*", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace(/\{"error":"[^"]*"/, '{"full":true,"error":"10 test companies were taken from your internet connection today."') });
+  });
+  await page.getByRole("button", { name: "Try it with test money" }).click();
+  await page.getByText("10 test companies were taken from your internet connection today. Come back tomorrow, or see a live company on the proof page.").waitFor();
+  assert.equal(await page.getByRole("link", { name: "proof page", exact: true }).getAttribute("href"), "/proof");
+  await on.shoot(page, "trial-full");
 });
 
 test("a button waits until the page can act on it", { timeout: 60_000 }, async () => {

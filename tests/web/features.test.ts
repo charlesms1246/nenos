@@ -53,7 +53,7 @@ const cents = (text: string) => Math.round(Number(text.replace(/[^\d.-]/g, "")) 
 const service = async (who: string, path: string) => (await fetch(north.local.api + path, { headers: { authorization: `Bearer ${tokens[who]}` } })).json();
 const tokensOf = async (at: any) => BigInt((await rpc.getTokenAccountBalance(await client.findUsdcAccount(at, north.local.mint), { commitment: "confirmed" }).send()).value.amount);
 
-const WARNING = /If your owner key or our program(&#x27;|')s upgrade key is stolen: everything in the vault\./;
+const WARNING = /If your owner key or our program(&#x27;|')s upgrade key is stolen: everything in the company account\./;
 /** What the page says, and the same worked out from the chain and from Vibed. */
 async function risk(who: string) {
   const { text } = await page(who, `/${org}`);

@@ -176,7 +176,7 @@ export async function readMonth(o: {
   if (unknown) gaps.push(`${unknown} actions are newer than this tool and are left out. Get the newest version.`);
 
   if (hidden) gaps.push(`This Solana server did not record what ${hidden} transactions did inside other programs, such as a multisig. Withdrawals and changes made there may be missing.`);
-  if (unexplained) gaps.push(`${unexplained} transactions took money from the vault in a way that this Solana server did not record.`);
+  if (unexplained) gaps.push(`${unexplained} transactions took money from the company account in a way that this Solana server did not record.`);
 
   // Before the balance is read, so that a load made meanwhile shows there as a newer transaction.
   const seats = month.current ? await o.readSeats() : [];
@@ -184,7 +184,7 @@ export async function readMonth(o: {
   if (holes.length) {
     const second = (time: number) => `${new Date(time * 1000).toISOString().slice(0, 19).replace("T", " ")} UTC`;
     const [from, to] = holes[0]!;
-    gaps.push(`Money went in or out of the vault ${from === null ? "before" : `between ${second(from)} and`} ${to === null ? "now" : second(to)}${holes.length > 1 ? `, and at ${holes.length - 1} other times,` : ""} that this Solana server does not list.`);
+    gaps.push(`Money went in or out of the company account ${from === null ? "before" : `between ${second(from)} and`} ${to === null ? "now" : second(to)}${holes.length > 1 ? `, and at ${holes.length - 1} other times,` : ""} that this Solana server does not list.`);
   }
 
   // The program keeps its own total for the running month, so a hole in the history shows.
@@ -211,7 +211,7 @@ export async function readMonth(o: {
     if (eve) {
       held = (await slotOf(eve))?.map(([, to]) => to) ?? null;
       last = eve[0]!.time;
-      if (!held) gaps.push("The vault's balance at the start of the month could not be read, so a missing transaction there would not show.");
+      if (!held) gaps.push("The company account's balance at the start of the month could not be read, so a missing transaction there would not show.");
     }
     for (const group of bySlot(moves)) {
       const found = group.map((g) => g.move);
@@ -223,13 +223,13 @@ export async function readMonth(o: {
       } else held = null;
       last = group[0]!.time;
     }
-    if (moves.some((m) => m.move === undefined) && !missing) gaps.push("This Solana server did not record the vault's balance for every transaction, so a missing one may not show.");
+    if (moves.some((m) => m.move === undefined) && !missing) gaps.push("This Solana server did not record the company account's balance for every transaction, so a missing one may not show.");
     if (held === null) return { holes, newer: false };
 
     const next = bySlot(list.filter((s) => s.time! >= month.end))[0];
     if (next) {
       const after = await slotOf(next);
-      if (!after) gaps.push("The vault's balance at the end of the month could not be read, so a missing transaction there would not show.");
+      if (!after) gaps.push("The company account's balance at the end of the month could not be read, so a missing transaction there would not show.");
       else if (!after.some(([from]) => held.includes(from))) holes.push([last, next[0]!.time]);
       return { holes, newer: false };
     }

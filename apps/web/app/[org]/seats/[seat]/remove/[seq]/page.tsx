@@ -55,10 +55,6 @@ export default async function Remove({ params }: { params: Promise<{ org: string
       </div>
       {cards.some((c) => c.state === "usable") && <Watch />}
       <div className="stack">
-      <section className="panel">
-        <h2>Payments that may stop</h2>
-        <Suspense fallback={<p className="muted">Reading what was bought</p>}><MayStop org={org} places={places} /></Suspense>
-      </section>
       <ol className="stack steps">
         <li className={`panel ${removal ? "done" : ""}`}>
           <h2>{removal ? (ended ? "Their time is over" : "Their loads are stopped") : "Stop their loads and freeze their cards"}</h2>
@@ -86,6 +82,10 @@ export default async function Remove({ params }: { params: Promise<{ org: string
           )}
         </li>
       </ol>
+      <section className="panel">
+        <h2>Payments that may stop</h2>
+        <Suspense fallback={<p className="muted">Reading what was bought</p>}><MayStop org={org} places={places} /></Suspense>
+      </section>
       </div>
     </Shell>
   );

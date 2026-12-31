@@ -26,7 +26,7 @@ describe("screens", { concurrency: true }, () => {
     const [cardBefore, leftBefore] = [cents(await balance.innerText()), cents(await left.innerText())];
     await page.getByLabel("Amount to put on the card").fill("50");
     await page.getByRole("button", { name: "See the full price" }).click();
-    assert.match(await page.locator(".load .price").innerText(), /Vibed fee\s+\$1\.50\s+Nenos fee\s+\$0\.50\s+Leaves the company vault\s+\$52\.00/);
+    assert.match(await page.locator(".load .price").innerText(), /Vibed fee\s+\$1\.50\s+Nenos fee\s+\$0\.50\s+Leaves the company account\s+\$52\.00/);
     assert.equal(cents(await left.innerText()), leftBefore - 5200);
 
     on.refusing.add("Maya");

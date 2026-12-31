@@ -65,13 +65,13 @@ async function Risk({ company }: { company: Company }) {
           <p className="figure num">{dollars(risk.total)}</p>
           <dl className="price">
             <dt>On virtual cards</dt><dd>{dollars(risk.cards)}</dd>
-            <dt>Can still leave the vault this month</dt><dd>{dollars(risk.canLeave)}</dd>
+            <dt>Can still leave the company account this month</dt><dd>{dollars(risk.canLeave)}</dd>
             <dt>Owed back to you{risk.debt > 0n && ", pending"}</dt><dd>{dollars(risk.debt)}</dd>
           </dl>
         </>
       ) : <p className="bad">The card balances could not be read, so this figure is not known right now.</p>}
       {stranded > 0n && <p className="muted">Not counted: {dollars(stranded)} left on the frozen cards of people who were removed. It cannot be moved back.</p>}
-      <p className="muted">If your owner key or our program's upgrade key is stolen: everything in the vault.</p>
+      <p className="muted">If your owner key or our program's upgrade key is stolen: everything in the company account.</p>
     </section>
   );
 }
@@ -128,10 +128,10 @@ export default async function CompanyPage({ params }: { params: Promise<{ org: s
 
         <aside>
           <section className="panel">
-            <h2>In the vault</h2>
+            <h2>In the company account</h2>
             <p className="figure num">{dollars(company.balance)}</p>
-            <p className="muted">{short ? `This is less than the ${dollars(top.left)} left this month. Loads stop when the vault is empty.` : "This covers everything left this month."}</p>
-            <details><summary>Add USDC</summary><p>Send USDC on Solana to the vault:</p><p className="key">{company.vault}</p></details>
+            <p className="muted">{short ? `This is less than the ${dollars(top.left)} left this month. Loads stop when the company account is empty.` : "This covers everything left this month."}</p>
+            <details><summary>Add USDC</summary><p>Send USDC on Solana to the company account:</p><p className="key">{company.vault}</p></details>
           </section>
           {seesAll && (
             <Suspense fallback={<section className="panel"><h2>At risk</h2><p className="muted">Reading the balance of every card</p></section>}><Risk company={company} /></Suspense>

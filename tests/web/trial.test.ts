@@ -3,10 +3,11 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { after, before, test } from "node:test";
 import { kit } from "../card-service/modules.ts";
 import { startNorthwind } from "../../apps/web/dev/northwind.ts";
-import { mayTake } from "../../apps/web/lib/visits.ts";
+import { A_DAY, mayTake } from "../../apps/web/lib/visits.ts";
 import { startDemo } from "../../apps/web/test/demo-maker.ts";
 
 const SHIFT = 2200;
@@ -15,18 +16,27 @@ const app = new URL("../../apps/web/", import.meta.url).pathname;
 const manifest = JSON.parse(readFileSync(`${app}.next/server/server-reference-manifest.json`, "utf8")).node as Record<string, { exportedName: string }>;
 const actionId = (name: string) => Object.entries(manifest).find(([, a]) => a.exportedName === name)![0];
 
+/** Stands before the maker of companies, so that a test can keep its answers back. */
+let wait: Promise<void> = Promise.resolve();
+const gate = createServer(async (req, res) => {
+  await wait;
+  const answer = await fetch(demo.env.DEMO_URL + req.url, { method: req.method, headers: { authorization: req.headers.authorization ?? "" } });
+  res.writeHead(answer.status).end(await answer.text());
+});
+
 let north: Awaited<ReturnType<typeof startNorthwind>>, demo: Awaited<ReturnType<typeof startDemo>>, web: ChildProcess;
 before(async () => {
   north = await startNorthwind({ shift: SHIFT, fast: true, empty: true });
   demo = await startDemo(north.local, 3, 4050 + SHIFT);
-  web = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", `${3190 + SHIFT}`, "-H", "127.0.0.1"], { cwd: app, env: { ...process.env, ...north.env, ...demo.env, PUSH_KEY: Buffer.alloc(32, 7).toString("base64url"), PUSH_CONTACT: "https://nenos.example" } });
+  await new Promise<void>((done) => gate.listen(4051 + SHIFT, "127.0.0.1", done));
+  web = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", `${3190 + SHIFT}`, "-H", "127.0.0.1"], { cwd: app, env: { ...process.env, ...north.env, ...demo.env, DEMO_URL: `http://127.0.0.1:${4051 + SHIFT}`, PUSH_KEY: Buffer.alloc(32, 7).toString("base64url"), PUSH_CONTACT: "https://nenos.example" } });
   let output = "";
   await new Promise<void>((ready, fail) => {
     for (const s of [web.stdout!, web.stderr!]) s.on("data", (d) => { output += d; if (/Ready/.test(output)) ready(); });
     web.on("exit", () => fail(new Error(`the site did not start\n${output}`)));
   });
 }, { timeout: 170_000 });
-after(async () => { web?.kill(); demo?.stop(); await north?.stop(); });
+after(async () => { gate.close(); web?.kill(); demo?.stop(); await north?.stop(); });
 
 async function act(name: string, args: unknown[], extra: Record<string, string> = {}) {
   const res = await fetch(`${site}/`, {
@@ -122,12 +132,25 @@ test("another website cannot take a company or act for a visitor", async () => {
 
 test("one IPv6 home counts as one visitor, however its address is written", () => {
   // The same /64, which a node may write in short.
-  assert.deepEqual([1, 2, 3, 4].map((n) => mayTake(`2001:db8::${n}`, n)), [true, true, true, false]);
+  assert.deepEqual(Array.from({ length: A_DAY + 1 }, (_, n) => mayTake(`2001:db8::${n + 1}`, n)), [...Array(A_DAY).fill(true), false]);
 });
 
 test("one internet connection cannot empty the day", () => {
   // A home often gets a /56: 256 networks of /64, all usable at once.
   let taken = 0;
-  for (let net = 0; net < 256; net++) for (let i = 0; i < 3; i++) if (mayTake(`2001:db8:5:${(0x100 + net).toString(16)}::1`, 10)) taken++;
+  for (let net = 0; net < 256; net++) for (let i = 0; i < A_DAY; i++) if (mayTake(`2001:db8:5:${(0x100 + net).toString(16)}::1`, 10)) taken++;
   assert.ok(taken < 60, `one home could take ${taken} companies, and 60 are made each day`);
+});
+
+test("an internet connection that had its share is told so", async () => {
+  // One that found no company ready does not count afterwards, so they all have to be waiting.
+  let go = () => {};
+  wait = new Promise((done) => { go = done; });
+  const take = () => act("takeDemo", [], { "x-forwarded-for": "192.0.2.77" });
+  const all = Array.from({ length: A_DAY + 1 }, take);
+  const full = (await Promise.race(all)).answer;
+  go();
+  await Promise.all(all);
+  assert.equal(full?.error, "10 test companies were taken from your internet connection today.");
+  assert.ok(!(await take()).answer.full, "those that got nothing still count");
 });

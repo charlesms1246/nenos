@@ -12,7 +12,7 @@ export default async function Start() {
   return (
     <Shell person={short(session.wallet)}>
       <div className="narrow">
-        <div className="title"><h1>Create a company</h1><p>One vault, with budgets that branch out from it. You add the other seats afterwards.</p></div>
+        <div className="title"><h1>Create a company</h1><p>One company account, with budgets that branch out from it. You add the other seats afterwards.</p></div>
         <StartCompany wallet={session.wallet} />
       </div>
     </Shell>

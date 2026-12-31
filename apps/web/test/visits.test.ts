@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addressFrom, giveBack, mayTake } from "../lib/visits.ts";
+import { A_DAY, addressFrom, giveBack, mayTake as takeOf } from "../lib/visits.ts";
 
-test("one visitor gets three companies a day, and others are not affected", () => {
-  const day = 86_400_000;
+test("one internet connection gets ten companies a day", () => {
+  assert.equal(A_DAY, 10);
+  assert.deepEqual(Array.from({ length: 11 }, () => takeOf("192.0.2.9", 1)), [...Array(10).fill(true), false]);
+});
+
+test("a connection that had its share waits a day, and others are not affected", () => {
+  const day = 86_400_000, mayTake = (address: string, now: number) => takeOf(address, now, 3);
   assert.deepEqual([1, 2, 3, 4].map((t) => mayTake("192.0.2.1", t)), [true, true, true, false]);
   assert.ok(mayTake("192.0.2.2", 5));
   giveBack("192.0.2.1");

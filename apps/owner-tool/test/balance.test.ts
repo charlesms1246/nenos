@@ -59,5 +59,5 @@ test("each kind of hole is reported", async () => {
   assert.match((await gaps([start, { ...first, from: 12 }], { month: "2026-11" })).join(), hole, "at the end of an earlier month");
   assert.match((await gaps([start, first], { late: { slot: 9, day: "2026-12-19", from: 31, to: 99 } })).join(), hole, "before one that lands meanwhile");
   assert.match((await gaps([start, { ...first, program: other, noInner: true }])).join(), /inside other programs/);
-  assert.match((await gaps([start, { ...first, from: 10, to: 4 }])).join(), /took money from the vault/);
+  assert.match((await gaps([start, { ...first, from: 10, to: 4 }])).join(), /took money from the company account/);
 });

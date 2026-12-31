@@ -12,9 +12,9 @@ import { Repeating } from "../../../../components/repeating.tsx";
 import { SeatTools } from "../../../../components/seat-tools.tsx";
 import { Shell } from "../../../../components/shell.tsx";
 import { inviteTo, mayInvite } from "../../../../lib/invite.ts";
-import { openRemovals } from "../../../../lib/removal.ts";
+import { cardsOf, openRemovals } from "../../../../lib/removal.ts";
 import { isAbove, limitsOf, manages, placesFor, type Seat } from "../../../../lib/company.ts";
-import { getNames } from "../../../../lib/db.ts";
+import { getNames, getRemoval } from "../../../../lib/db.ts";
 import { fewAtOnce } from "../../../../lib/few.ts";
 import { earlierPeople, type Earlier } from "../../../../lib/past.ts";
 import { lastDayOf } from "../../../../lib/last-day.ts";
@@ -73,6 +73,7 @@ export default async function SeatPage({ params, searchParams }: { params: Promi
           <section className="panel">
             <h2>Card activity</h2>
             {!seesCard ? <p className="muted">Only this person and the managers above them can see purchases.</p>
+              : seat.leaving ? <Suspense fallback={READING}><LeaversCard org={org} seat={seat.id} seq={seat.holderSeq} above={above} /></Suspense>
               : <Suspense fallback={READING}><Activity view={view!} csv={`/${org}/seats/${seat.id}/activity.csv`} of={{ org, seat: seat.id, seq: seat.holderSeq, wallet, change: seat.holder === wallet }} /></Suspense>}
           </section>
           {(above || isOwner) && <Suspense><Repeats view={view!} mayStop={seat.leaving || seat.until !== null} /></Suspense>}
@@ -131,6 +132,14 @@ type View = Promise<CardView | null>;
 async function Activity({ view, csv, of }: { view: View; csv: string; of: Of }) {
   const card = await view;
   return card ? <Purchases view={card} csv={csv} of={of} /> : <p className="bad">The card activity could not be read. Reload in a moment.</p>;
+}
+/** While someone is being removed, their card no longer counts as the seat's card. */
+async function LeaversCard({ org, seat, seq, above }: { org: string; seat: number; seq: number; above: boolean }) {
+  const removal = above ? getRemoval(org, seat, seq) : undefined;
+  if (!removal) return <p className="muted">This person is being removed, so their card is not shown here.</p>;
+  const cards = (await cardsOf([removal])).filter((c) => c.seat === seat);
+  const state = cards.some((c) => c.state === "unknown") ? "could not be read" : cards.some((c) => c.state !== "frozen") ? "can still be used. We keep trying to freeze it" : "is frozen";
+  return <p className="muted">{cards.length ? `The card of ${removal.name} ${state}. Their purchases are listed here once the seat is empty.` : `${removal.name} has no virtual card in this seat.`}</p>;
 }
 async function Repeats({ view, mayStop }: { view: View; mayStop: boolean }) {
   const list = Repeating({ views: [await view], mayStop });

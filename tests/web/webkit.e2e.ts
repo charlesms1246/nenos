@@ -122,7 +122,7 @@ test("the whole trial in Safari's engine", { timeout: 400_000 }, async () => {
   await fits("card");
   await amount("50");
   await press("See the full price");
-  await see("Leaves the company vault");
+  await see("Leaves the company account");
   await fits("price");
   await press("Sign and load");
   await see("See it on Solana");

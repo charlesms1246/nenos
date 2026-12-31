@@ -143,7 +143,7 @@ test("a wrong key, a wrong destination and a plain no change nothing", async () 
   }
   assert.match((await tool(["withdraw", "--amount", "1", "--to", mint])).err, /not for USDC/);
   assert.match((await tool(["withdraw", "--amount", "1", "--to", org])).err, /belongs to a program/);
-  assert.match((await tool(["withdraw", "--amount", "1", "--to", vault])).err, /vault itself/);
+  assert.match((await tool(["withdraw", "--amount", "1", "--to", vault])).err, /company account itself/);
   assert.match((await tool(["withdraw", "--amount", "1.2345678"])).err, /must be an amount/);
   assert.equal(await tokens(vault), 1_234_560_000n);
 });
@@ -160,7 +160,7 @@ test("seat commands change only what they name", async () => {
   await succeeds(["set-holder", "--seat", "1", "--holder", "none"]);
 
   const out = await succeeds(["status"], { key: "" });
-  assert.match(out, /In the vault   1,234\.56 USDC/);
+  assert.match(out, /In the account 1,234\.56 USDC/);
   assert.match(out, /Seat 0\.1/);
   assert.match(out, /Seat 1\.1  empty  \(manages, CLOSED\)/);
   assert.match(out, /  none/);
@@ -214,7 +214,7 @@ test("the monthly summary comes from the chain alone and says when history is mi
     assert.match(out, new RegExp(`seat 1  ${stranger.address} placed  by ${owner.address}[^]*seat 1  emptied  by ${owner.address}`));
     assert.match(out, /Seat 0: monthly limit now 750\.50 USDC  by/);
     assert.match(out, /Seat 1: now up to 20\.00 USDC per load, may manage now, closed  by/);
-    assert.match(out, /Money returned to the vault\n.*seat 1  40\.00 USDC\n/);
+    assert.match(out, /Money returned to the company account\n.*seat 1  40\.00 USDC\n/);
     assert.match(out, /Withdrawals by the owner\n.*34\.56 USDC  to/);
 
     largest = /Largest loads.*\n.*\n\s+(\S+)/.exec(out)![1]!;

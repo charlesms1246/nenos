@@ -148,7 +148,7 @@ async function main() {
         return { mint, vault, balance };
       }
     }
-    throw new Refused("This organisation has no USDC vault on this network");
+    throw new Refused("This organisation has no USDC account on this network");
   }
 
   const seatAddresses = () => Promise.all(Array.from({ length: orgData.nextSeat }, (_, id) => findSeatPda(org, id)));
@@ -173,7 +173,7 @@ async function main() {
 
     console.log(`Summary of ${text}, months in UTC, read from Solana only`);
     console.log(`Organisation   ${org}`);
-    console.log(`In the vault   ${usdc(balance)} now`);
+    console.log(`In the account ${usdc(balance)} now`);
     for (const gap of sum.gaps) console.log(`\nINCOMPLETE. ${gap}`);
     if (sum.gaps.length) {
       console.log("Try another --rpc: some providers keep the full history.");
@@ -197,9 +197,9 @@ async function main() {
       (l) => `${minute(l.time)}  seat ${l.seat}  ${usdc(l.amount)}  signed by ${l.human}${l.ownLoad ? "" : ", from above"}  to ${l.to}\n    ${l.signature}`);
     list("People placed or removed", sum.people, (p) => `${minute(p.time)}  seat ${p.seat}  ${p.holder === NONE ? "emptied" : `${p.holder} placed`}  by ${p.by}`);
     list("Changes of seats, limits and owner", sum.changes, (c) => `${minute(c.time)}  ${c.text}  by ${c.by}`);
-    list("Money returned to the vault", sum.returned, (r) => `${minute(r.time)}  seat ${r.seat ?? "unknown"}  ${usdc(r.amount)}${r.thisMonth ? "" : ", for a load of an earlier month"}\n    ${r.signature}`);
+    list("Money returned to the company account", sum.returned, (r) => `${minute(r.time)}  seat ${r.seat ?? "unknown"}  ${usdc(r.amount)}${r.thisMonth ? "" : ", for a load of an earlier month"}\n    ${r.signature}`);
     list("Withdrawals by the owner", sum.withdrawals, (w) => `${minute(w.time)}  ${usdc(w.amount)}  to ${w.to}\n    ${w.signature}`);
-    console.log("\nNames of people and seats are not on Solana, so this shows seat numbers and wallets.\nIf this server leaves out a movement of money, the vault's balance shows it, unless several cancel out. Nothing shows a missing change of a person, limit or owner.");
+    console.log("\nNames of people and seats are not on Solana, so this shows seat numbers and wallets.\nIf this server leaves out a movement of money, the company account's balance shows it, unless several cancel out. Nothing shows a missing change of a person, limit or owner.");
     return;
   }
 
@@ -208,8 +208,8 @@ async function main() {
     console.log(`Organisation   ${org}`);
     console.log(`Owner          ${orgData.owner}`);
     if (orgData.pendingOwner !== NONE) console.log(`Proposed owner ${orgData.pendingOwner} (has not accepted yet)`);
-    console.log(`Vault          ${vault}`);
-    console.log(`In the vault   ${usdc(balance)}\n`);
+    console.log(`Account        ${vault}`);
+    console.log(`In the account ${usdc(balance)}\n`);
 
     const seats = await readSeats();
     const show = (seat: Seat, depth: number) => {
@@ -293,7 +293,7 @@ async function main() {
       const { mint, vault, balance } = await findVault();
       const amount = need("amount") === "all" ? balance : toUnits("amount", need("amount"));
       if (amount === 0n) throw new Refused("There is nothing to withdraw");
-      if (amount > balance) throw new Refused(`The vault holds only ${usdc(balance)}`);
+      if (amount > balance) throw new Refused(`The company account holds only ${usdc(balance)}`);
 
       const to = options.to ? toAddress("to", options.to) : orgData.owner;
       const target = await fetchEncodedAccount(rpc, to, { commitment: "confirmed" });
@@ -319,9 +319,9 @@ async function main() {
         });
         if (!target.exists) plan.push(`Note: ${to} has never been used on this network. Check that it is right.`);
       }
-      if (destination === vault) throw new Refused("--to is the vault itself");
+      if (destination === vault) throw new Refused("--to is the company account itself");
       instructions.push(await getWithdrawInstructionAsync({ owner: signer, org, mint, destination, amount }));
-      plan.push(`Withdraw ${usdc(amount)} from the vault, leaving ${usdc(balance - amount)}`);
+      plan.push(`Withdraw ${usdc(amount)} from the company account, leaving ${usdc(balance - amount)}`);
       plan.push(`To ${to}${to === orgData.owner ? " (the owner)" : ""}`);
       break;
     }
@@ -330,7 +330,7 @@ async function main() {
       instructions.push(getProposeOwnerInstruction({ owner: signer, org, newOwner }));
       plan.push(newOwner === NONE
         ? "Cancel the proposed change of owner"
-        : `Propose ${newOwner} as the new owner. Nothing changes until that wallet accepts. After that, it controls the whole vault and you do not.`);
+        : `Propose ${newOwner} as the new owner. Nothing changes until that wallet accepts. After that, it controls the whole company account and you do not.`);
       break;
     }
     case "accept-owner":

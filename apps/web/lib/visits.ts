@@ -1,4 +1,6 @@
 const DAY = 86_400_000;
+/** Test companies for one internet connection. An office shares one. */
+export const A_DAY = 10;
 const seen = new Map<string, number[]>();
 
 /**
@@ -12,8 +14,8 @@ function groupsOf(address: string, most: number): [string, number][] {
   return [[`${parts.slice(0, 3).join(":")}:${(parts[3] ?? "").slice(0, 2)}`, most], [parts.slice(0, 3).join(":"), most * 4]];
 }
 
-/** One visitor may take three companies a day. Kept in memory only, because an address says who someone is. */
-export function mayTake(address: string, now = Date.now(), most = 3): boolean {
+/** Kept in memory only, because an address says who someone is. */
+export function mayTake(address: string, now = Date.now(), most = A_DAY): boolean {
   for (const [key, times] of seen) if ((times.at(-1) ?? 0) < now - DAY) seen.delete(key);
   const groups = groupsOf(address, most).map(([key, limit]) => ({ key, limit, recent: (seen.get(key) ?? []).filter((t) => t >= now - DAY) }));
   if (groups.some((g) => g.recent.length >= g.limit)) return false;

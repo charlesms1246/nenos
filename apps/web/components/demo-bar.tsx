@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "../app/actions.ts";
 import { clearDemo, readDemo } from "../lib/demo-store.ts";
@@ -35,6 +36,7 @@ export function DemoBar({ wallet, madeUp, at }: {
   const [error, setError] = useState("");
   const path = usePathname();
   const active = useRef<HTMLButtonElement>(null);
+  const ending = useRef<HTMLDialogElement>(null);
   // On a phone the row of people is wider than the screen.
   useEffect(() => {
     const row = active.current?.parentElement;
@@ -79,6 +81,7 @@ export function DemoBar({ wallet, madeUp, at }: {
         w.registerDemo(demo!);
         await w.actAs(person);
       }
+      if (at === undefined && path.startsWith("/invite/")) return location.reload();
       location.assign(`/${demo!.org}${at ?? (CARD_ONLY.includes(person.seat ?? -1) ? "/card" : "")}`);
     } catch (e) {
       console.error(e);
@@ -95,13 +98,15 @@ export function DemoBar({ wallet, madeUp, at }: {
   const actor = demo.people.find((p) => first(p) === now?.as);
   const there = actor === me && now?.at !== undefined && path.startsWith(`/${demo.org}${now.at}`);
 
-  return (
+  return (<>
     <section className="demo" aria-label="Test wallet">
       <div className="inner">
         {open && now && (
           <div className="step">
             <p role="status">{now.text}</p>
             {actor && !there && <button className="button" disabled={busy !== ""} onClick={() => go(actor, now.at)}>{actor === me ? now.go : `${now.go} as ${now.as}`}</button>}
+            {there && now.at === "/card" && <a className="link" href="#load">Go to the amount</a>}
+            {step === STEPS.length - 1 && <Link className="link" href="/proof">See what was tested</Link>}
             <button className="link" onClick={() => show(false)}>Close the steps</button>
           </div>
         )}
@@ -114,11 +119,21 @@ export function DemoBar({ wallet, madeUp, at }: {
           </div>
           <span className="ends">
             {!open && <button className="link" onClick={() => show(true)}>Show the steps</button>}
-            <button className="link" onClick={async () => { clearDemo(); await signOut(); location.assign("/"); }}>End the trial</button>
+            <button className="link" onClick={() => ending.current?.showModal()}>End the trial</button>
           </span>
         </div>
         {error && <p role="alert">{error}</p>}
       </div>
     </section>
-  );
+    <dialog ref={ending} aria-label="End the trial?">
+      <form method="dialog">
+        <h2>End the trial?</h2>
+        <p>This test company cannot be opened again.</p>
+        <div className="row end">
+          <button className="button">Stay in the trial</button>
+          <button type="button" className="button primary" onClick={async () => { clearDemo(); await signOut(); location.assign("/"); }}>End the trial</button>
+        </div>
+      </form>
+    </dialog>
+  </>);
 }

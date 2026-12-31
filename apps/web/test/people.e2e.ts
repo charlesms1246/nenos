@@ -129,12 +129,15 @@ describe("people", { concurrency: true }, () => {
     await maya.goto(`${on.site}/${on.north.org}/approvals`);
     assert.equal(await maya.getByRole("button", { name: "See the full price" }).count(), 0);
 
+    await priya.goto(on.seat(1));
+    await priya.getByText("The card of Maya Lindqvist is frozen.").waitFor();
     // It moved up to the next manager.
     await priya.goto(`${on.site}/${on.north.org}/approvals`);
     const moved = priya.getByRole("region", { name: "Request from Sam Okoye" });
     await moved.getByRole("button", { name: "See the full price" }).click();
     await moved.getByRole("button", { name: "Sign and load" }).click();
     await moved.waitFor({ state: "detached" });
+    await priya.getByText(/^Signed\. \$\d+\.00 is on (its way to )?Sam Okoye’s card\.$/).waitFor(); // it does not just vanish
     await sam.goto(card());
     await sam.locator("aside .figure", { hasText: "$201.15" }).waitFor(CHANGE);
 

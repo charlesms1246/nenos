@@ -38,7 +38,7 @@ const open = () => {
     ) strict;
     create table if not exists draft (org text primary key, wallet text not null, created_at integer not null, names text not null) strict;
     create table if not exists demo (org text primary key, taken_at integer not null, manager text not null, next text not null, loaded text not null) strict;
-    create table if not exists made_up (wallet text primary key) strict;
+    create table if not exists made_up (wallet text primary key, org text not null, name text not null) strict;
     create table if not exists stranded (card text primary key, org text not null, seat integer not null, amount text not null) strict;
     create table if not exists bought (
       org text not null, card text not null, purchase text not null, note text not null, category text not null, primary key (org, card, purchase)
@@ -162,13 +162,14 @@ export function saveAnswer(key: string, ends: number, a: IdAnswer): boolean {
 
 /** A made-up company of the public trial: who is removed in it, who comes next, and what the member had loaded at the start. */
 export interface Demo { org: string; manager: string; next: string; loaded: string }
-export function saveDemo(d: Demo, wallets: string[]) {
+export function saveDemo(d: Demo, people: { address: string; name: string }[]) {
   db().prepare("insert into demo values (?, ?, ?, ?, ?)").run(d.org, Date.now(), d.manager, d.next, d.loaded);
-  for (const wallet of wallets) db().prepare("insert or ignore into made_up values (?)").run(wallet);
+  for (const p of people) db().prepare("insert or ignore into made_up values (?, ?, ?)").run(p.address, d.org, p.name);
 }
 export const getDemo = (org: string) => db().prepare("select org, manager, next, loaded from demo where org = ?").get(org) as Demo | undefined;
 /** One of the people we made up. A real person can sit in a made-up company too, with a wallet of their own. */
-export const isDemoWallet = (wallet: string) => !!db().prepare("select 1 from made_up where wallet = ?").get(wallet);
+export const getMadeUp = (wallet: string) => db().prepare("select org, name from made_up where wallet = ?").get(wallet) as { org: string; name: string } | undefined;
+export const isDemoWallet = (wallet: string) => !!getMadeUp(wallet);
 
 // ---- what people keep with a purchase
 /** All receipts of one company together. */

@@ -44,14 +44,14 @@ export function StartCompany({ wallet }: { wallet: string }) {
         <div className="pair">
           <label>Company name<input name="company" required maxLength={60} autoComplete="organization" /></label>
           <label>Short code for employee IDs<input name="code" required pattern="[A-Za-z0-9]{2,6}" title="2 to 6 letters or digits" placeholder="ACME" className="caps" /></label>
-          <label>Most that can leave the vault in a month<span className="money"><input name="limit" inputMode="decimal" required /></span></label>
+          <label>Most that can leave the company account in a month<span className="money"><input name="limit" inputMode="decimal" required /></span></label>
           <label>Largest single load the top seat can sign for<span className="money"><input name="signMax" inputMode="decimal" required /></span></label>
         </div>
         <p className="muted">Fees and card prices count towards the monthly limit. A new standard card costs extra in its first month.</p>
       </section>
       <section className="panel">
         <h2>The top seat</h2>
-        <p>This person runs the whole tree: they add seats, set limits and approve loads. They cannot withdraw from the vault.</p>
+        <p>This person runs the whole tree: they add seats, set limits and approve loads. They cannot withdraw from the company account.</p>
         <label>Title<input name="title" required maxLength={60} placeholder="Finance lead" /></label>
         <fieldset>
           <legend>Who sits in it</legend>
@@ -63,7 +63,7 @@ export function StartCompany({ wallet }: { wallet: string }) {
       </section>
       <section className="panel">
         <h2>You are the owner</h2>
-        <p>The wallet you signed in with becomes the owner. Only the owner can withdraw. Whoever gets this key can take everything in the vault.</p>
+        <p>The wallet you signed in with becomes the owner. Only the owner can withdraw. Whoever gets this key can take everything in the company account.</p>
         <p className="key">{wallet}</p>
         <p>After this, the site cannot withdraw, change the top seat or change the owner. You do that with the owner tool on your own computer. It can also hand the company to a multisig.</p>
         <div className="row"><button className="button primary" disabled={!live || step !== ""}>{step || "Sign and create"}</button></div>
