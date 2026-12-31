@@ -6,7 +6,7 @@
     "./chain": "./src/chain.ts",
     "./vibed": "./src/vibed.ts",
     "./test-money": "./dev/test-money.ts",
-    "./new-key": "./dev/new-key.ts"
+    "./new-key": "./src/new-key.ts"
   },
   "engines": {
     "node": ">=22.18"

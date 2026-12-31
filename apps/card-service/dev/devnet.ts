@@ -12,7 +12,7 @@ import {
 } from "@solana/kit";
 import { connect, fetchMaybeConfig, findConfigPda, findUsdcAccount, NENOS_PROGRAM_ADDRESS } from "@nenos/client";
 import { getInitConfigInstructionAsync } from "@nenos/client/owner";
-import { newKey } from "./new-key.ts";
+import { newKey } from "../src/new-key.ts";
 import { giveMoney, TOKEN } from "./test-money.ts";
 
 const DEVNET = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";

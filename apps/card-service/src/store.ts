@@ -136,6 +136,10 @@ export class Store {
     });
   }
 
+  /** When the newest load was asked for. */
+  newestRequest(): number | null {
+    return this.#db.prepare("select max(created_at) as at from request").get()!.at as number | null;
+  }
   /** Debts for which we have not seen Vibed put the money into our balance. */
   uncredited(): { requestId: string; amount: bigint; onCard: bigint; at: number }[] {
     const q = this.#db.prepare("select request_id, amount, on_card, at from liability join request on request.id = request_id where credited = 0");

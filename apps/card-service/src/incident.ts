@@ -1,7 +1,7 @@
 // For the day someone breaks in. Run it with the card service stopped, on a clean computer: the admin key must never
 // touch the server that was broken into. Every command can be run again.
 //   node --env-file=.env.local src/incident.ts <command>
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -13,13 +13,16 @@ import { connect, fetchConfig, findConfigPda, findUsdcAccount } from "@nenos/cli
 import { getSetSignerInstructionAsync } from "@nenos/client/owner";
 import { rpcChain } from "./chain.ts";
 import { fromBase } from "./money.ts";
+import { newKey } from "./new-key.ts";
 import { Store } from "./store.ts";
 import { Vibed } from "./vibed.ts";
 
-const HELP = `set-signer --new <address> --admin <key file>   1. replaces the card service's key for every company
-move-float --from <old key file> --new <address>  2. moves our own USDC and SOL away from the old key
-freeze-all                                      3. freezes every card. Needs the NEW Vibed key
-report --since <time, such as 2027-01-31T10:00Z>  4. loads since then and what is owed, for each owner`;
+const HELP = `new-key <file>                                  makes a Solana key and prints its address
+set-signer --new <address> --admin <key file>   replaces the card service's key for every company
+move-float --from <old key file> --new <address> [--payer <key file>]
+                                                moves our own USDC and SOL away from the old key. The payer pays the fees
+freeze-all                                      freezes every card. Needs the NEW Vibed key
+report --since <time, such as 2027-01-31T10:00Z>  loads since then and what is owed, for each owner. Z means UTC`;
 
 /** Freezes every card that Vibed has not closed. Returns those that still work, and orders that may still become a card. */
 export async function freezeAll(store: Store, vibed: Vibed): Promise<string[]> {
@@ -70,13 +73,23 @@ async function confirm() {
   prompt.close();
   if (answer.trim() !== "yes") throw new Error("nothing was sent");
 }
-async function send(rpc: Rpc<SolanaRpcApi>, payer: KeyPairSigner, instructions: Instruction[]) {
+/** A wrong or half-copied database would make every answer here look good. */
+function openStore() {
+  const file = env("DATABASE_FILE");
+  if (!existsSync(file)) throw new Error(`there is no database at ${file}`);
+  const store = new Store(file);
+  const [cards, orders] = [store.cards({}).length, store.newestRequest()];
+  if (!cards && !orders) throw new Error(`the database ${file} is empty. Copy cards.db together with cards.db-wal`);
+  console.log(`Database ${file}: ${cards} cards. The newest load is from ${orders ? new Date(orders).toISOString() : "never"}. If you know of a later one, this copy is not complete.`);
+  return store;
+}
+async function send(rpc: Rpc<SolanaRpcApi>, payer: KeyPairSigner, instructions: Instruction[], other = payer) {
   const { value: lifetime } = await rpc.getLatestBlockhash().send();
-  const tx = await partiallySignTransaction([payer.keyPair], compileTransaction(appendTransactionMessageInstructions(instructions,
+  const tx = await partiallySignTransaction([...new Set([payer.keyPair, other.keyPair])], compileTransaction(appendTransactionMessageInstructions(instructions,
     setTransactionMessageLifetimeUsingBlockhash(lifetime, setTransactionMessageFeePayer(payer.address, createTransactionMessage({ version: "legacy" }))),
   )));
   assertIsSendableTransaction(tx);
-  await rpc.sendTransaction(getBase64EncodedWireTransaction(tx), { encoding: "base64" }).send();
+  await rpc.sendTransaction(getBase64EncodedWireTransaction(tx), { encoding: "base64", preflightCommitment: "confirmed" }).send();
   const signature = getSignatureFromTransaction(tx);
   console.log(`Sent ${signature}`);
   return signature;
@@ -103,6 +116,7 @@ const TOKEN = address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 const ATA = address("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 const SYSTEM = address("11111111111111111111111111111111");
 const FEE = 5_000n; // for one signature
+const LEAST = 890_880n; // Solana lets an address hold this much SOL or none
 function data(tag: number[], amount: bigint) {
   const bytes = new Uint8Array(tag.length + 8);
   bytes.set(tag);
@@ -121,39 +135,51 @@ async function moveFloat() {
     return BigInt(value.find((a) => a.pubkey === from)?.account.data.parsed.info.tokenAmount.amount ?? 0);
   };
   const sol = async () => (await rpc.getBalance(old.address, { commitment: "confirmed" }).send()).value;
-  const [dollars, lamports] = [await usdc(), await sol()];
-  console.log(`From ${old.address}\nTo   ${to}\n$${fromBase(dollars)} in USDC and ${Number(lamports) / 1e9} SOL, less the network's fees. This cannot be undone: compare the address.`);
+  const payer = process.argv.includes("--payer") ? await keyFile(option("payer")) : old;
+  const { signer } = (await fetchConfig(rpc, (await findConfigPda())[0])).data;
+  console.log(`From ${old.address}\nTo   ${to}${to === signer ? ", the card service's signer now" : "\n     THIS IS NOT THE CARD SERVICE'S SIGNER"}`);
+  console.log(`$${fromBase(await usdc())} in USDC and ${Number(await sol()) / 1e9} SOL, less the network's fees. This cannot be undone: compare the address.`);
   await confirm();
-  const settled = async (is: () => Promise<boolean>) => {
-    for (let i = 0; i < 90; i++) {
-      if (await is()) return;
-      await sleep(1000);
+
+  /** Moves all there is. The thief may take some meanwhile, so it looks again each time. */
+  async function empty(read: () => Promise<bigint>, move: (amount: bigint) => Instruction[]) {
+    for (let tries = 0; tries < 5; tries++) {
+      const amount = await read();
+      if (amount <= 0n) return;
+      try {
+        await send(rpc, payer, move(amount), old);
+      } catch (e) {
+        if ((await read()) !== amount) continue;
+        throw new Error(`${(e as Error).message}. The fees come from ${payer.address}, which has ${Number((await rpc.getBalance(payer.address, { commitment: "confirmed" }).send()).value) / 1e9} SOL. If that is too little, name another key with --payer: SOL sent to the old key can be stolen`);
+      }
+      for (let i = 0; (await read()) >= amount; i++) {
+        if (i > 90) throw new Error("not confirmed. Run this again");
+        await sleep(1000);
+      }
     }
-    throw new Error("not confirmed. Run this again");
+    if ((await read()) > 0n) throw new Error("some is still there. Run this again");
+  }
+  const pays = { address: payer.address, role: AccountRole.WRITABLE_SIGNER };
+  await empty(usdc, (amount) => [
+    { programAddress: ATA, data: new Uint8Array([1]), accounts: [
+      pays, { address: into, role: AccountRole.WRITABLE }, { address: to, role: AccountRole.READONLY },
+      { address: mint, role: AccountRole.READONLY }, { address: SYSTEM, role: AccountRole.READONLY }, { address: TOKEN, role: AccountRole.READONLY },
+    ] },
+    { programAddress: TOKEN, data: data([3], amount), accounts: [{ address: from, role: AccountRole.WRITABLE }, { address: into, role: AccountRole.WRITABLE }, { address: old.address, role: AccountRole.READONLY_SIGNER }] },
+  ]);
+  const movable = async () => {
+    const all = await sol();
+    if (payer !== old) return all;
+    return all - FEE >= LEAST ? all - FEE : 0n;
   };
-  const payer = { address: old.address, role: AccountRole.WRITABLE_SIGNER };
-  if (dollars > 0n) {
-    await send(rpc, old, [
-      { programAddress: ATA, data: new Uint8Array([1]), accounts: [
-        payer, { address: into, role: AccountRole.WRITABLE }, { address: to, role: AccountRole.READONLY },
-        { address: mint, role: AccountRole.READONLY }, { address: SYSTEM, role: AccountRole.READONLY }, { address: TOKEN, role: AccountRole.READONLY },
-      ] },
-      { programAddress: TOKEN, data: data([3], dollars), accounts: [{ address: from, role: AccountRole.WRITABLE }, { address: into, role: AccountRole.WRITABLE }, { address: old.address, role: AccountRole.READONLY_SIGNER }] },
-    ]);
-    await settled(async () => (await usdc()) < dollars);
-  }
-  const rest = (await sol()) - FEE;
-  if (rest > 0n) {
-    await send(rpc, old, [{ programAddress: SYSTEM, data: data([2, 0, 0, 0], rest), accounts: [payer, { address: to, role: AccountRole.WRITABLE }] }]);
-    await settled(async () => (await sol()) < rest);
-  }
+  await empty(movable, (amount) => [{ programAddress: SYSTEM, data: data([2, 0, 0, 0], amount), accounts: [{ address: old.address, role: AccountRole.WRITABLE_SIGNER }, { address: to, role: AccountRole.WRITABLE }] }]);
   console.log(`Done. Left with the old key: $${fromBase(await usdc())} and ${Number(await sol()) / 1e9} SOL`);
 }
 
 async function report() {
   const since = Date.parse(option("since"));
   if (Number.isNaN(since)) throw new Error("--since is not a time");
-  const store = new Store(env("DATABASE_FILE"));
+  const store = openStore();
   const chain = rpcChain(connect(env("SOLANA_RPC_URL")), address(env("USDC_MINT")));
   // The chain is the truth: a thief's loads are not in our database.
   const loads = (await chain.records()).filter((r) => Number(r.createdAt) * 1000 >= since);
@@ -172,11 +198,17 @@ async function report() {
 if (process.argv[1] === new URL(import.meta.url).pathname) {
   try {
     const command = process.argv[2];
-    if (command === "set-signer") await setSigner();
+    if (command === "new-key") {
+      const file = process.argv[3];
+      if (!file) throw new Error("name the file");
+      const bytes = await newKey();
+      writeFileSync(file, JSON.stringify(bytes), { mode: 0o600, flag: "wx" });
+      console.log((await keyFile(file)).address);
+    } else if (command === "set-signer") await setSigner();
     else if (command === "move-float") await moveFloat();
     else if (command === "report") await report();
     else if (command === "freeze-all") {
-      const usable = await freezeAll(new Store(env("DATABASE_FILE")), new Vibed(env("VIBED_BASE_URL"), env("VIBED_API_KEY")));
+      const usable = await freezeAll(openStore(), new Vibed(env("VIBED_BASE_URL"), env("VIBED_API_KEY")));
       if (usable.length) throw new Error(`STILL USABLE: ${usable.join(", ")}. Run this again. An order stays in this list until Vibed makes its card or its payment runs out`);
       console.log("Every card is frozen");
     } else console.log(HELP);

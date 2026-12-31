@@ -19,7 +19,7 @@ import {
 import { NENOS_PROGRAM_ADDRESS } from "@nenos/client";
 import { getInitConfigInstructionAsync } from "@nenos/client/owner";
 import { startFakeVibed } from "../../../tests/fake-vibed/server.mjs";
-import { newKey } from "./new-key.ts";
+import { newKey } from "../src/new-key.ts";
 import { giveMoney, TOKEN } from "./test-money.ts";
 
 const LOADER = address("BPFLoaderUpgradeab1e11111111111111111111111");
