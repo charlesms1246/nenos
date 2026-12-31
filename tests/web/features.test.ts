@@ -2,8 +2,8 @@
 // Run `pnpm build` in apps/web first. Ports are moved by 2100. Takes about a minute.
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { client, kit } from "../card-service/modules.ts";
@@ -165,4 +165,29 @@ test("E-1: after a replacement, a manager can still see what the earlier person 
   const places = [now];
   for (const path of ["/seats/2/activity.csv", "/seats/2/remove/1", ""]) places.push((await page("Priya", `/${org}${path}`)).text);
   assert.ok(places.some((t) => /Uber Trip/.test(t)), "Sam's purchases are on no page and in no file any more");
+});
+
+test("the proof page: the chain's own figures for anyone, no names, and links that lead somewhere", async () => {
+  const { status, text } = await page(null, "/proof");
+  assert.equal(status, 200, "it asks for a sign-in");
+  const seats = await Promise.all(Array.from({ length: 7 }, async (_, i) => (await client.fetchSeatPath(rpc, org, i, { commitment: "confirmed" }))[0]!));
+  const rows = [...text.matchAll(/<td>Seat (\d+)<small>[^<]*<\/small><\/td><td class="num">([^<]*)<\/td><td class="num">([^<]*)<\/td>/g)].map((m) => [Number(m[1]), cents(m[2]!), cents(m[3]!)]);
+  assert.deepEqual(rows, seats.map((s: any, i) => [i, Number(s.limit / 10_000n), Number(s.spent / 10_000n)]));
+  assert.ok(text.includes(`In the account now</dt><dd class="total">$${(Number(await tokensOf(org)) / 1e6).toLocaleString("en-US", { minimumFractionDigits: 2 })}`), "the account's balance");
+  const code = createHash("sha256").update(readFileSync(new URL("../../target/deploy/nenos.so", import.meta.url))).digest("hex");
+  assert.ok(text.includes(code), "the program's code is not the file that was put on the chain");
+  assert.ok(/Its newest loads<\/h2><table>.*?<td>Seat \d+, then/s.test(text), "no load is listed");
+  for (const secret of ["Northwind", "Priya", "Okoye", "Sales rep", "NWND"]) assert.ok(!text.includes(secret), `${secret} is shown to strangers`);
+  assert.doesNotMatch(text, /protected|guaranteed/i);
+  const files = [...text.matchAll(/github\.com\/charlesms1246\/nenos\/blob\/main\/([^"\\]+)"/g)].map((m) => m[1]!);
+  assert.ok(files.length > 10);
+  for (const file of files) assert.ok(existsSync(new URL(`../../${file}`, import.meta.url)), `${file} is not in the repository`);
+
+  assert.match((await page(null, `/proof?org=${org}`)).text, /In the account now/);
+  assert.match((await page(null, `/proof?org=${north.owner.address}`)).text, /There is no company at this address/);
+  assert.ok(!(await page(null, `/proof?org=${encodeURIComponent('"><script>x()</script>')}`)).text.includes("<script>x()"));
+  // Each question costs us requests to the Solana node, so there is one limit for everybody.
+  for (let i = 0; i < 60; i++) await page(null, "/proof?org=x");
+  assert.match((await page(null, `/proof?org=${org}`)).text, /could not be read/);
+  assert.match((await page(null, "/proof")).text, /In the account now/, "the page itself must stay");
 });

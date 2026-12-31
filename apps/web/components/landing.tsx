@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Dissolve, Scatter } from "./dissolve.tsx";
 import { Field } from "./field.tsx";
 import { Receipt } from "./receipt.tsx";
@@ -52,6 +53,7 @@ export function Landing() {
             <li>We cannot pull money back off a card.</li>
             <li>We cannot prove that a payment address belongs to Vibed.</li>
           </ul>
+          <p><Link href="/proof">Check everything else yourself</Link></p>
         </div>
         <div className="own"><h2>Already have a seat?</h2><SignIn /></div>
       </section>

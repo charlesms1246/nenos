@@ -226,3 +226,8 @@ input[type=range]::-webkit-slider-thumb { appearance: none; width: 20px; height:
 }
 @media (max-width: 720px) { .shots { grid-template-columns: minmax(0, 1fr); } .shot { height: 400px; padding: 24px 0 0 24px; } .shot.phone { height: 520px; padding: 24px 40px 0; } .pitch { padding: 104px 16px 40px; } .band { padding: 72px 16px; } .sky { min-height: 440px; } .key-line { left: 16px; } .does ul { grid-template-columns: minmax(0, 1fr); gap: 36px; padding: 0; } .does li:nth-child(even) { translate: none; } .slip { padding: 22px 18px; font-size: 14px; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+
+/* The page where anyone can check our claims. */
+.checked { max-width: 760px; } .halves, .evidence { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 20px; align-items: start; margin-bottom: 20px; }
+.evidence .plain li + li { margin-top: 18px; } .evidence .row, .halves .row { margin-top: 6px; } .evidence .row a { font: 13px/1.4 var(--code); } .evidence .plain p:not(.row) { font-size: 15px; }
+.halves .num + .num { padding-left: 10px; } @media (max-width: 720px) { .halves td.num { font-size: 14px; } }

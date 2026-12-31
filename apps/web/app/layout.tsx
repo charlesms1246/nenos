@@ -26,7 +26,7 @@ export default async function Layout({ children }: { children: React.ReactNode }
           <p>{process.env.VIBED_SANDBOX === "1"
             ? "The virtual cards come from Vibed's sandbox, which gives no Solana address. Test money goes to an address we make up, and a test call tells Vibed that it was paid."
             : "The virtual cards here come from a stand-in for Vibed, not from Vibed itself."}</p>
-          <p><Link href="/check">Check an employee ID</Link></p>
+          <p><Link href="/proof">Check it yourself</Link> · <Link href="/check">Check an employee ID</Link></p>
         </footer>
         {demo && <DemoBar wallet={wallet} madeUp={wallet !== null && isDemoWallet(wallet)} at={Date.now()} />}
       </body>
