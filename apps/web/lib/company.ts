@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import { address, fetchEncodedAccount, isAddress, type Address, type Base58EncodedBytes, type Signature } from "@solana/kit";
+import { address, fetchEncodedAccount, isAddress, type Address, type Base58EncodedBytes } from "@solana/kit";
 import { connect, fetchAllSeat, fetchMaybeOrg, findSeatPda, findUsdcAccount, getSeatDecoder, NENOS_PROGRAM_ADDRESS } from "@nenos/client";
 import { getNames, getOpenRemovals } from "./db.ts";
 import { min } from "./money.ts";
@@ -100,15 +100,4 @@ export async function findPlaces(wallet: string) {
   const [owned, held] = await Promise.all([accounts(16n, 85), accounts(48n, 111)]);
   const seats = held.map((a) => getSeatDecoder().decode(Buffer.from(a.account.data[0], "base64"))).map((s) => ({ org: s.org as string, id: s.seatId, seq: s.holderSeq }));
   return { seats, orgs: [...new Set([...owned.map((a) => a.pubkey as string), ...seats.map((s) => s.org)])] };
-}
-
-/** Waits until a change is final. The card service reads only final state, so the next change needs this too. */
-export async function settled(signature: string): Promise<void> {
-  for (let i = 0; i < 80; i++) {
-    const { value: [status] } = await rpc.getSignatureStatuses([signature as Signature]).send();
-    if (status?.err) throw new Error("Solana refused this change. Nothing was changed.");
-    if (status && status.confirmationStatus === "finalized") return;
-    await new Promise((resolve) => setTimeout(resolve, 750));
-  }
-  throw new Error("Solana has not confirmed this yet. Reload the page in a minute before trying again.");
 }

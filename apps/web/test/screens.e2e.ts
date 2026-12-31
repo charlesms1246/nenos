@@ -132,4 +132,19 @@ describe("screens", { concurrency: true }, () => {
     const other = await page.request.get(`${on.seat(1)}/activity.csv`);
     assert.equal(other.status(), 403);
   });
+
+  test("without DEMO_URL there is no trial and no wallet inside the page", { timeout: 60_000 }, async () => {
+    const page = await on.visitor();
+    const scripts: Promise<string>[] = [];
+    page.on("response", (r) => { if (r.request().resourceType() === "script") scripts.push(r.text()); });
+    for (const path of ["", "/check"]) await page.goto(on.site + path, { waitUntil: "networkidle" });
+    const signedIn = await on.openAs("Sam");
+    signedIn.on("response", (r) => { if (r.request().resourceType() === "script") scripts.push(r.text()); });
+    await signedIn.reload({ waitUntil: "networkidle" });
+    const texts = await Promise.all(scripts);
+    assert.ok(texts.length > 5);
+    for (const text of texts) assert.ok(!text.includes("Nenos test wallet"), "a script of the real product holds the test wallet");
+    assert.equal(await page.getByRole("button", { name: "Try it with test money" }).count(), 0);
+    assert.equal((await page.request.get(`${on.site}/demo/step?org=${on.north.org}`)).status(), 404);
+  });
 });

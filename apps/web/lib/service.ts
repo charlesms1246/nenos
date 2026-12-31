@@ -23,7 +23,7 @@ export async function callService<T>(method: string, path: string, body?: unknow
       cache: "no-store",
       headers: { ...(body !== undefined && { "content-type": "application/json" }), ...(token && { authorization: `Bearer ${token}` }) },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(45_000),
     });
   } catch {
     throw new ServiceError(503, "The card service did not answer. Try again in a moment.");

@@ -21,10 +21,12 @@ export const Price = ({ quote }: { quote: Quote }) => (
 );
 
 /** Loads the seat's virtual card, or orders one when `order` is set. */
-export function LoadCard({ org, seat, wallet, limits, order = false }: { org: string; seat: number; wallet: string; limits: Limit[]; order?: boolean }) {
+export function LoadCard({ org, seat, wallet, limits, order = false, onlineOnly = false }: {
+  org: string; seat: number; wallet: string; limits: Limit[]; order?: boolean; onlineOnly?: boolean;
+}) {
   const router = useRouter();
   const [amount, setAmount] = useState("");
-  const [type, setType] = useState<"standard" | "online">("standard");
+  const [type, setType] = useState<"standard" | "online">(onlineOnly ? "online" : "standard");
   const [phone, setPhone] = useState("");
   // One id per intent. Retries keep it, so the same payment can never be made twice.
   const [id, setId] = useState("");
@@ -83,7 +85,7 @@ export function LoadCard({ org, seat, wallet, limits, order = false }: { org: st
         {order && !quote && (
           <fieldset>
             <legend>Which virtual card</legend>
-            <label className="check"><input type="radio" name="type" checked={type === "standard"} onChange={() => { setType("standard"); reset(); }} />Standard: online and phone wallets</label>
+            {!onlineOnly && <label className="check"><input type="radio" name="type" checked={type === "standard"} onChange={() => { setType("standard"); reset(); }} />Standard: online and phone wallets</label>}
             <label className="check"><input type="radio" name="type" checked={type === "online"} onChange={() => { setType("online"); reset(); }} />Online only</label>
             {type === "standard" && <label>Mobile number for payment codes<input type="tel" autoComplete="tel" required pattern="\+[1-9][0-9]{6,14}" title="Start with + and the country code, such as +14155550123" placeholder="+14155550123" value={phone} onChange={(e) => { setPhone(e.target.value); reset(); }} /></label>}
           </fieldset>

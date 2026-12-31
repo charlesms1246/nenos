@@ -2,10 +2,12 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { isAddress } from "@solana/kit";
-import { approverOf, belongs, getCompany, isAbove, settled, short, type Company } from "../lib/company.ts";
+import { approverOf, belongs, getCompany, isAbove, rpc, short, type Company } from "../lib/company.ts";
 import { cleanName, finishRemoval, getRemoval, getRequest, requestDeclined, requestSigned, savePerson, saveRemoval, saveAnswer, saveDraft, saveRequest, saveTitle, useDraft } from "../lib/db.ts";
 import { checkToSign, startCheck } from "../lib/check.ts";
 import { whoPlaced } from "../lib/history.ts";
+import { demoOn } from "../lib/demo.ts";
+import { settled } from "../lib/settled.ts";
 import { toUnits } from "../lib/money.ts";
 import { closeCards, removedInside, stillSits } from "../lib/removal.ts";
 import { callService, COOKIE, getSession, ServiceError, getCard, type Load, type LoadAnswer } from "../lib/service.ts";
@@ -59,7 +61,12 @@ export interface LoadInput { id: string; org: string; seat: number; onCard: stri
 async function askForLoad(company: Company, input: LoadInput) {
   const seat = company.seats[input.seat];
   if (!seat) throw new Refused("There is no such seat.");
-  const answer = await callService<LoadAnswer>("POST", "/loads", { ...input, id: uuid(input.id) });
+  // Every visitor of the trial shares one account at the supplier, and a made-up phone number there would stop new cards for all of them.
+  if (demoOn() && input.newCard && input.newCard.type !== "online") throw new Refused("In the trial you can order online cards only.");
+  const answer = await callService<LoadAnswer>("POST", "/loads", { ...input, id: uuid(input.id) }).catch((error) => {
+    if (demoOn() && input.newCard && error instanceof ServiceError && /^New cards .*paused/.test(error.message)) throw new Refused(`${error.message} You can still load the virtual cards that people already have.`);
+    throw error;
+  });
   const saved = saveRequest({
     id: input.id, org: company.org, seat: seat.id, seq: seat.holderSeq, needs_approval: Number(answer.status === "approval"), on_card: input.onCard, total: answer.total,
     card_type: input.newCard?.type ?? null,
@@ -102,9 +109,9 @@ export const decline = async (id: string) => result(async () => {
 });
 
 // ---- the tree
-async function final(signature: string) {
+async function final(signature: string, tx: string) {
   try {
-    await settled(signature);
+    await settled(rpc, signature, tx);
   } catch (error) {
     throw new Refused((error as Error).message);
   }
@@ -127,7 +134,7 @@ export const submitCompany = async (org: string, id: string, tx: string) => resu
   const { signature } = await callService<{ signature: string }>("POST", `/changes/${uuid(id)}/submit`, { tx });
   const session = await getSession();
   if (session) useDraft(org, session.wallet);
-  await final(signature);
+  await final(signature, tx);
   // The deposit address is shown only for a company whose owner on the chain is this person.
   const company = await getCompany(org);
   if (!session || company?.owner !== session.wallet) throw new Refused("The new company does not name you as its owner. Do not send money to it.");
@@ -144,7 +151,7 @@ export const startChange = async (org: string, change: Change) => result(() => c
 /** `label` is the new seat's title or the new person's name. It is kept here, not on the chain. */
 export const submitChange = async (org: string, change: Change, id: string, tx: string, label?: string) => result(async () => {
   const { signature } = await callService<{ signature: string }>("POST", `/changes/${uuid(id)}/submit`, { tx });
-  await final(signature);
+  await final(signature, tx);
   const name = cleanName(label);
   if (!name) return null;
   const { company, wallet } = await member(org);

@@ -32,6 +32,7 @@ const open = () => {
       id text primary key, ends integer not null, org text not null, seat integer not null, seq integer not null, wallet text not null, holds integer not null
     ) strict;
     create table if not exists draft (org text primary key, wallet text not null, created_at integer not null, names text not null) strict;
+    create table if not exists demo (org text primary key, taken_at integer not null, manager text not null, next text not null, loaded text not null) strict;
     create table if not exists stranded (card text primary key, org text not null, seat integer not null, amount text not null) strict;
   `);
   const forget = () => db.prepare("update request set phone = null where phone is not null and created_at < ?").run(Date.now() - WAIT);
@@ -126,3 +127,9 @@ export function saveAnswer(key: string, ends: number, a: IdAnswer): boolean {
   return db().prepare("insert or ignore into id_check select ?, ?, ?, ?, ?, ?, ? where (select count(*) from id_check where wallet = ?) < 20")
     .run(key, ends, a.org, a.seat, a.seq, a.wallet, a.holds, a.wallet).changes === 1;
 }
+
+/** A made-up company of the public trial: who is removed in it, who comes next, and what the member had loaded at the start. */
+export interface Demo { org: string; manager: string; next: string; loaded: string }
+export const saveDemo = (d: Demo) => db().prepare("insert into demo values (?, ?, ?, ?, ?)").run(d.org, Date.now(), d.manager, d.next, d.loaded);
+export const getDemo = (org: string) => db().prepare("select org, manager, next, loaded from demo where org = ?").get(org) as Demo | undefined;
+export const countDemos = () => (db().prepare("select count(*) as n from demo where taken_at > ?").get(Date.now() - 86_400_000) as { n: number }).n;

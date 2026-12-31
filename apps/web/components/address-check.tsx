@@ -1,13 +1,18 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { readDemo } from "../lib/demo-store.ts";
 
 /** Asks for a person and their wallet, and makes sure that the whole address was compared with them. */
 export function AddressCheck({ own }: { own?: string }) {
   const [name, setName] = useState("");
   const [holder, setHolder] = useState("");
+  // In the public trial, the made-up person who has no seat yet.
+  const [spare, setSpare] = useState<{ name: string; address: string } | null>(null);
+  useEffect(() => setSpare(readDemo()?.people.find((p) => p.seat === null) ?? null), []);
   const ready = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(holder);
   return (
     <>
+      {spare && holder === "" && <button type="button" className="button" onClick={() => { setName(spare.name); setHolder(spare.address); }}>Fill in {spare.name}, a made-up person</button>}
       <label>Name<input name="name" required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} /></label>
       <label>Their wallet address<input name="holder" required autoComplete="off" spellCheck={false} pattern="[1-9A-HJ-NP-Za-km-z]{32,44}" title="A Solana wallet address" value={holder} onChange={(e) => setHolder(e.target.value.trim())} /></label>
       {ready && holder !== own && (

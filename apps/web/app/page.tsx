@@ -1,16 +1,19 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Landing } from "../components/landing.tsx";
 import { Shell } from "../components/shell.tsx";
 import { SignIn } from "../components/signin.tsx";
 import { SignOut } from "../components/sign-out.tsx";
 import { findPlaces, short } from "../lib/company.ts";
 import { getNames } from "../lib/db.ts";
+import { demoOn } from "../lib/demo.ts";
 import { getSession } from "../lib/service.ts";
 
 const MOST = 100;
 
 export default async function Home() {
   const session = await getSession();
+  if (!session && demoOn()) return <Shell><Landing /></Shell>;
   if (!session) {
     return (
       <Shell>

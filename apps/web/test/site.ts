@@ -4,21 +4,23 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { getTransactionDecoder, getTransactionEncoder, partiallySignTransaction, signBytes, type KeyPairSigner } from "@solana/kit";
 import { chromium, type Page } from "playwright-core";
+import { startDemo } from "./demo-maker.ts";
 import { startNorthwind } from "../dev/northwind.ts";
 
 export const CHANGE = { timeout: 45_000 }; // a change is shown once Solana has made it final
 export const cents = (text: string) => Math.round(Number(text.replace(/[^\d.]/g, "")) * 100);
 
 /** `shift` moves every port, so that test files can run side by side. The card service tests use shifts below 1000. */
-export async function startSite(shift: number, { empty = false } = {}) {
-  const north = await startNorthwind({ shift, fast: true, empty });
+export async function startSite(shift: number, { empty = false, companies = 0 } = {}) {
+  const north = await startNorthwind({ shift, fast: true, empty: empty || companies > 0 });
+  const demo = companies ? await startDemo(north.local, companies, 4050 + shift) : null;
   const site = `http://127.0.0.1:${3190 + shift}`;
   const refusing = new Set<string>();
   const blocked: string[] = [];
   const web = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", `${3190 + shift}`, "-H", "127.0.0.1"], {
-    cwd: new URL("..", import.meta.url).pathname, env: { ...process.env, ...north.env }, stdio: ["ignore", "pipe", "inherit"],
+    cwd: new URL("..", import.meta.url).pathname, env: { ...process.env, ...north.env, ...demo?.env }, stdio: ["ignore", "pipe", "inherit"],
   });
-  const stopAll = async () => { web.kill(); await north.stop(); };
+  const stopAll = async () => { web.kill(); demo?.stop(); await north.stop(); };
   try {
     await new Promise<void>((resolve, reject) => {
       web.stdout.on("data", (d) => /Ready/.test(String(d)) && resolve());
@@ -81,7 +83,7 @@ export async function startSite(shift: number, { empty = false } = {}) {
       await page.setViewportSize({ width: 1280, height: 720 });
     };
     const seat = (id: number) => `${site}/${north.org}/seats/${id}`;
-    return { north, site, refusing, blocked, visitor, enter, openAs, shoot, seat, stop: async () => { await browser.close(); await stopAll(); } };
+    return { north, demo, site, refusing, blocked, visitor, enter, openAs, shoot, seat, stop: async () => { await browser.close(); await stopAll(); } };
   } catch (error) {
     await stopAll();
     throw error;
