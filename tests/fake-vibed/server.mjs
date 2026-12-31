@@ -41,6 +41,7 @@ OUTCOMES
 
 RECIPES
   Refused orders:       POST /next { outcome: "failed" } three times, then order again
+  Stolen key:           settings { revoked_keys: ["vbd_test_old"] }: that key answers 401 from then on
   Webhooks out of order: settings { webhooks: "hold" }, then /webhooks/send by id in any order
   Repeated webhook:     /webhooks/send { id, times: 3 }, or answer non-2xx and /advance
   Crash after POST:     /fault { path: "/payments$", when: "after", drop: true }
@@ -90,6 +91,7 @@ export const DEFAULTS = {
   partner_fee_percent: 1,
   usdc_mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
   account_paused: false,
+  revoked_keys: [], // whole keys, without "Bearer"
   list_shows_address: false,
   rate_limit_at: "order", // or "create"
   paid_ms: 200, // paid -> processing
@@ -534,6 +536,7 @@ export async function startFakeVibed({ port = 4010, settings = {} } = {}) {
     if (req.method === "GET" && path === "/pricing") return { status: 200, body: S.settings.pricing };
     if (!/^Bearer vbd_test_\S+$/.test(req.headers.authorization ?? ""))
       throw new ApiError(401, "UNAUTHORIZED", "Send your API key as: Authorization: Bearer vbd_test_…");
+    if (S.settings.revoked_keys.includes(req.headers.authorization.slice("Bearer ".length))) throw new ApiError(401, "UNAUTHORIZED", "This API key was revoked.");
     if (S.settings.account_paused) throw new ApiError(403, "ACCOUNT_PAUSED", "Your API account is paused.");
     const { run, id } = match(API, req.method, path);
     const key = req.method === "POST" && req.headers["idempotency-key"];

@@ -235,6 +235,9 @@ test("errors: key, paused account, retired card, unknown ids, bad JSON, unused e
   assert.equal((await api("POST", "/cards", {})).body.error.code, "NOT_FOUND");
   const bad = await fetch(fake.url + "/payments", { method: "POST", headers: { authorization: "Bearer vbd_test_x" }, body: "{" });
   assert.equal((await bad.json()).error.code, "BAD_JSON");
+  await fake.control("/settings", { revoked_keys: ["vbd_test_old"] });
+  const withKey = async (key) => (await api("GET", "/balance", undefined, { authorization: `Bearer ${key}` })).status;
+  assert.deepEqual([await withKey("vbd_test_old"), await withKey("vbd_test_older")], [401, 200]);
   await fake.control("/settings", { account_paused: true });
   const f = await api("POST", `/cards/${card.id}/freeze`);
   assert.deepEqual([f.status, f.body.error.code], [403, "ACCOUNT_PAUSED"]);

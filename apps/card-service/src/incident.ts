@@ -5,11 +5,11 @@ import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
-  address, appendTransactionMessageInstructions, assertIsSendableTransaction, compileTransaction, createKeyPairSignerFromBytes,
+  AccountRole, address, appendTransactionMessageInstructions, assertIsSendableTransaction, compileTransaction, createKeyPairSignerFromBytes,
   createTransactionMessage, getBase64EncodedWireTransaction, getSignatureFromTransaction, partiallySignTransaction,
-  setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash,
+  setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash, type Instruction, type KeyPairSigner, type Rpc, type SolanaRpcApi,
 } from "@solana/kit";
-import { connect, fetchConfig, findConfigPda } from "@nenos/client";
+import { connect, fetchConfig, findConfigPda, findUsdcAccount } from "@nenos/client";
 import { getSetSignerInstructionAsync } from "@nenos/client/owner";
 import { rpcChain } from "./chain.ts";
 import { fromBase } from "./money.ts";
@@ -17,8 +17,9 @@ import { Store } from "./store.ts";
 import { Vibed } from "./vibed.ts";
 
 const HELP = `set-signer --new <address> --admin <key file>   1. replaces the card service's key for every company
-freeze-all                                      2. freezes every card. Needs the NEW Vibed key
-report --since <time, such as 2027-01-31T10:00Z>  3. loads since then and what is owed, for each owner`;
+move-float --from <old key file> --new <address>  2. moves our own USDC and SOL away from the old key
+freeze-all                                      3. freezes every card. Needs the NEW Vibed key
+report --since <time, such as 2027-01-31T10:00Z>  4. loads since then and what is owed, for each owner`;
 
 /** Freezes every card that Vibed has not closed. Returns those that still work, and orders that may still become a card. */
 export async function freezeAll(store: Store, vibed: Vibed): Promise<string[]> {
@@ -62,32 +63,91 @@ const env = (name: string) => {
   return value;
 };
 
-async function setSigner() {
-  const rpc = connect(env("SOLANA_RPC_URL"));
-  const next = address(option("new"));
-  const admin = await createKeyPairSignerFromBytes(new Uint8Array(JSON.parse(readFileSync(option("admin"), "utf8"))));
-  const [at] = await findConfigPda();
-  const { data } = await fetchConfig(rpc, at);
-  if (data.admin !== admin.address) throw new Error(`the admin is ${data.admin}, not ${admin.address}`);
-  console.log(`Card service signer: ${data.signer} -> ${next}\nThe old key can sign nothing after this. Its USDC float and SOL stay with it: move them now if you still can.`);
+const keyFile = async (path: string) => createKeyPairSignerFromBytes(new Uint8Array(JSON.parse(readFileSync(path, "utf8"))));
+async function confirm() {
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
   const answer = await prompt.question("Type yes to send: ");
   prompt.close();
   if (answer.trim() !== "yes") throw new Error("nothing was sent");
-
+}
+async function send(rpc: Rpc<SolanaRpcApi>, payer: KeyPairSigner, instructions: Instruction[]) {
   const { value: lifetime } = await rpc.getLatestBlockhash().send();
-  const tx = await partiallySignTransaction([admin.keyPair], compileTransaction(appendTransactionMessageInstructions(
-    [await getSetSignerInstructionAsync({ admin, signer: next })],
-    setTransactionMessageLifetimeUsingBlockhash(lifetime, setTransactionMessageFeePayer(admin.address, createTransactionMessage({ version: "legacy" }))),
+  const tx = await partiallySignTransaction([payer.keyPair], compileTransaction(appendTransactionMessageInstructions(instructions,
+    setTransactionMessageLifetimeUsingBlockhash(lifetime, setTransactionMessageFeePayer(payer.address, createTransactionMessage({ version: "legacy" }))),
   )));
   assertIsSendableTransaction(tx);
   await rpc.sendTransaction(getBase64EncodedWireTransaction(tx), { encoding: "base64" }).send();
-  console.log(`Sent ${getSignatureFromTransaction(tx)}`);
+  const signature = getSignatureFromTransaction(tx);
+  console.log(`Sent ${signature}`);
+  return signature;
+}
+
+async function setSigner() {
+  const rpc = connect(env("SOLANA_RPC_URL"));
+  const next = address(option("new"));
+  const admin = await keyFile(option("admin"));
+  const [at] = await findConfigPda();
+  const { data } = await fetchConfig(rpc, at);
+  if (data.admin !== admin.address) throw new Error(`the admin is ${data.admin}, not ${admin.address}`);
+  console.log(`Card service signer: ${data.signer} -> ${next}\nThe old key can sign nothing after this. Its USDC float and SOL stay with it: move them next, with move-float.`);
+  await confirm();
+  await send(rpc, admin, [await getSetSignerInstructionAsync({ admin, signer: next })]);
   for (let i = 0; i < 120; i++) {
     if ((await fetchConfig(rpc, at, { commitment: "finalized" })).data.signer === next) return console.log("Done: the old key is out");
     await sleep(1000);
   }
   throw new Error("not confirmed. Run this again");
+}
+
+const TOKEN = address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+const ATA = address("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
+const SYSTEM = address("11111111111111111111111111111111");
+const FEE = 5_000n; // for one signature
+function data(tag: number[], amount: bigint) {
+  const bytes = new Uint8Array(tag.length + 8);
+  bytes.set(tag);
+  new DataView(bytes.buffer).setBigUint64(tag.length, amount, true);
+  return bytes;
+}
+
+/** Only our own money. What companies hold is in their vaults, which this key cannot reach. */
+async function moveFloat() {
+  const rpc = connect(env("SOLANA_RPC_URL"));
+  const [old, to, mint] = [await keyFile(option("from")), address(option("new")), address(env("USDC_MINT"))];
+  if (old.address === to) throw new Error("the old and the new key are the same");
+  const [from, into] = [await findUsdcAccount(old.address, mint), await findUsdcAccount(to, mint)];
+  const usdc = async () => {
+    const { value } = await rpc.getTokenAccountsByOwner(old.address, { mint }, { encoding: "jsonParsed", commitment: "confirmed" }).send();
+    return BigInt(value.find((a) => a.pubkey === from)?.account.data.parsed.info.tokenAmount.amount ?? 0);
+  };
+  const sol = async () => (await rpc.getBalance(old.address, { commitment: "confirmed" }).send()).value;
+  const [dollars, lamports] = [await usdc(), await sol()];
+  console.log(`From ${old.address}\nTo   ${to}\n$${fromBase(dollars)} in USDC and ${Number(lamports) / 1e9} SOL, less the network's fees. This cannot be undone: compare the address.`);
+  await confirm();
+  const settled = async (is: () => Promise<boolean>) => {
+    for (let i = 0; i < 90; i++) {
+      if (await is()) return;
+      await sleep(1000);
+    }
+    throw new Error("not confirmed. Run this again");
+  };
+  const payer = { address: old.address, role: AccountRole.WRITABLE_SIGNER };
+  if (dollars > 0n) {
+    await send(rpc, old, [
+      { programAddress: ATA, data: new Uint8Array([1]), accounts: [
+        payer, { address: into, role: AccountRole.WRITABLE }, { address: to, role: AccountRole.READONLY },
+        { address: mint, role: AccountRole.READONLY }, { address: SYSTEM, role: AccountRole.READONLY }, { address: TOKEN, role: AccountRole.READONLY },
+      ] },
+      { programAddress: TOKEN, data: data([3], dollars), accounts: [{ address: from, role: AccountRole.WRITABLE }, { address: into, role: AccountRole.WRITABLE }, { address: old.address, role: AccountRole.READONLY_SIGNER }] },
+    ]);
+    await settled(async () => (await usdc()) < dollars);
+  }
+  const rest = (await sol()) - FEE;
+  if (rest > 0n) {
+    await send(rpc, old, [{ programAddress: SYSTEM, data: data([2, 0, 0, 0], rest), accounts: [payer, { address: to, role: AccountRole.WRITABLE }] }]);
+    await settled(async () => (await sol()) < rest);
+  }
+  console.log(`Done. Left with the old key: $${fromBase(await usdc())} and ${Number(await sol()) / 1e9} SOL`);
 }
 
 async function report() {
@@ -103,7 +163,7 @@ async function report() {
     for (const r of loads.filter((l) => l.org === org)) {
       const ours = store.requestByAddress(r.payAddress);
       const time = new Date(Number(r.createdAt) * 1000).toISOString().slice(0, 16);
-      console.log(`  ${time}  seat ${r.seatId}.${r.holderSeq}  $${fromBase(r.amountLeft)} not returned  ${ours ? ours.state : "NOT OURS"}  to ${r.payAddress}`);
+      console.log(`  ${time}  seat ${r.seatId}.${r.holderSeq}  $${fromBase(r.amountLeft)} ${ours?.state === "completed" ? "loaded on the card" : `not returned  ${ours ? ours.state : "NOT OURS"}`}  to ${r.payAddress}`);
     }
     for (const o of owed.filter((x) => x.org === org)) console.log(`  we owe $${fromBase(o.amount)} to seat ${o.seat} (${o.reason})`);
   }
@@ -113,6 +173,7 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
   try {
     const command = process.argv[2];
     if (command === "set-signer") await setSigner();
+    else if (command === "move-float") await moveFloat();
     else if (command === "report") await report();
     else if (command === "freeze-all") {
       const usable = await freezeAll(new Store(env("DATABASE_FILE")), new Vibed(env("VIBED_BASE_URL"), env("VIBED_API_KEY")));

@@ -189,6 +189,8 @@ export async function coSign(built: Uint8Array, returned: Uint8Array, human: Add
   const ours = open(built);
   const theirs = open(returned);
   const changed = () => new Error("the signed transaction is not the one we prepared");
+  // After a break-in our key is another one.
+  if (!(service.address in ours.signatures)) throw new Error("it was prepared before our key changed. Go back and ask for it again");
   if (theirs.payer !== ours.payer || theirs.blockhash !== ours.blockhash) throw changed();
   if (Object.keys(theirs.signatures).sort().join() !== Object.keys(ours.signatures).sort().join()) throw changed();
   const [added, kept] = [true, false].map((l) => theirs.instructions.filter((i) => (i.programAddress === LIGHTHOUSE) === l));
