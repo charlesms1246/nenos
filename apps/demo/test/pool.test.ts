@@ -25,9 +25,13 @@ test("the daily limit holds, also for companies that failed", async () => {
   let tries = 0;
   const pool = new Pool({ file: ":memory:", ready: 1, perDay: 2, now: () => now, make: async () => { tries++; throw new Error("no"); } });
   await assert.rejects(pool.fill());
-  await assert.rejects(pool.fill());
   await pool.fill();
-  assert.equal(tries, 2);
+  assert.equal(tries, 1, "it tried again at once");
+  now += 121_000;
+  await assert.rejects(pool.fill());
+  now += 3_600_001;
+  await pool.fill();
+  assert.equal(tries, 2, "over the daily limit");
   now += 86_400_001;
   await assert.rejects(pool.fill());
   assert.equal(tries, 3);

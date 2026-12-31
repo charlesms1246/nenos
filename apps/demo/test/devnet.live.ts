@@ -25,7 +25,7 @@ after(async () => { service?.kill(); await fake?.close().catch(() => {}); rmSync
 test("a company works on devnet, and its owner can leave without us", { timeout: 400_000 }, async () => {
   const rpc = connect(url);
   const read = async (path: string) => createKeyPairSignerFromBytes(new Uint8Array(JSON.parse(readFileSync(file(path), "utf8"))));
-  const [bank, signer] = [await read("keys/local-wallet.json"), await read("keys/devnet-service.json")];
+  const [bank, signer] = [await read("keys/demo-bank.json"), await read("keys/devnet-service.json")];
   const config = await fetchMaybeConfig(rpc, (await findConfigPda())[0]);
   assert.ok(config.exists && config.data.signer === signer.address, "devnet is not set up");
 

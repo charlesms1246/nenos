@@ -14,11 +14,13 @@ export class Pool {
   #perDay: number;
   #now: () => number;
   #filling: Promise<void> | null = null;
+  #failures = 0;
+  #notBefore = 0;
 
   constructor(o: { file: string; make: () => Promise<World>; ready?: number; perDay?: number; now?: () => number }) {
     this.#make = o.make;
     this.#ready = o.ready ?? 3;
-    this.#perDay = o.perDay ?? 200;
+    this.#perDay = o.perDay ?? 60;
     this.#now = o.now ?? Date.now;
     this.#db = new DatabaseSync(o.file);
     this.#db.exec(`
@@ -32,6 +34,7 @@ export class Pool {
   /** Makes companies until enough are waiting. One at a time, and never two of these at once. */
   fill(): Promise<void> {
     return (this.#filling ??= (async () => {
+      if (this.#now() < this.#notBefore) return;
       // Limits start over each month, so one from last month would show nothing loaded.
       for (const w of this.#db.prepare("select org, made_at from world").all()) {
         if (monthOf(w.made_at as number) !== monthOf(this.#now())) this.#db.prepare("delete from world where org = ?").run(w.org!);
@@ -41,7 +44,12 @@ export class Pool {
         // Counted before it is made: a failed one has cost test SOL too.
         if ((this.#db.prepare("select count(*) as n from made").get()!.n as number) >= this.#perDay) return;
         this.#db.prepare("insert into made values (?)").run(this.#now());
-        const world = await this.#make();
+        const world = await this.#make().catch((e) => {
+          // A failed one may have cost test SOL, so wait longer each time: 2, 4, 8 minutes, up to an hour.
+          this.#notBefore = this.#now() + Math.min(2 ** ++this.#failures, 60) * 60_000;
+          throw e;
+        });
+        this.#failures = 0;
         this.#db.prepare("insert into world values (?, ?, ?)").run(world.org, this.#now(), JSON.stringify(world));
       }
     })().finally(() => { this.#filling = null; }));
