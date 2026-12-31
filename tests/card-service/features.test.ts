@@ -132,7 +132,7 @@ test("Q-5: a purchase on a card we froze is declined, and a leaver cannot unfree
   await c.fake.control(`/cards/${card}`, { balance: 50_000_000 });
   const buy = async () => (await (await fetch(`${c.fake.url}/sandbox/cards/${card}/transactions`, {
     method: "POST", headers: { authorization: "Bearer vbd_test_x" }, body: JSON.stringify({ merchant: "Shop", amount_usd: "1.00" }),
-  })).json()).status;
+  })).json()).transaction.status;
   const [member, manager] = [await login(c.member), await login(c.manager)];
   assert.equal(await buy(), "success");
   await call(member, "POST", `${at(2)}/freeze`);

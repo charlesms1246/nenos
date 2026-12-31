@@ -226,6 +226,11 @@ export class Vibed {
   }
 }
 
+const CENT = 10_000n;
+/** Vibed rounds its prices up to a cent. How it rounds a partner's fee is not known: up is the most it can be. */
+const upToCent = (amount: bigint) => ((amount + CENT - 1n) / CENT) * CENT;
+export const partnerFee = (onCard: bigint, bps: number) => upToCent((onCard * BigInt(bps) + 9_999n) / 10_000n);
+
 export interface Quote { onCard: bigint; cardPrice: bigint; vibedFee: bigint; ourFee: bigint; total: bigint }
 
 export function quote(p: Pricing, type: CardType, amount: bigint, newCard: boolean, partnerFeeBps: number): Quote {
@@ -233,12 +238,10 @@ export function quote(p: Pricing, type: CardType, amount: bigint, newCard: boole
   const min = newCard ? t.firstMin : t.min;
   if (amount < min) throw new Error(`the smallest load is $${fromBase(min)}`);
   const cardPrice = newCard ? t.card : 0n;
-  const vibedFee = percentOf(amount, t.percent) + t.fixed;
-  const ourFee = (amount * BigInt(partnerFeeBps) + 9_999n) / 10_000n;
+  const vibedFee = upToCent(amount + percentOf(amount, t.percent) + t.fixed) - amount;
+  const ourFee = partnerFee(amount, partnerFeeBps);
   return { onCard: amount, cardPrice, vibedFee, ourFee, total: amount + cardPrice + vibedFee + ourFee };
 }
-
-const CENT = 10_000n;
 
 /**
  * Refuse a payment that does not match what the person was quoted.

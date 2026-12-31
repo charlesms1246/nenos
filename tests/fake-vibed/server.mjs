@@ -7,6 +7,7 @@ Fake Vibed Cards API for tests. In memory, local only, no real money.
 
   API base:  http://127.0.0.1:4010/api/v1      Authorization: Bearer vbd_test_<anything>
   Shapes, fields, statuses and error codes follow openapi.json 2.1.0 and llms.txt, read 2026-12-31.
+  Compared with Vibed's sandbox on 2026-12-31 by tests/sandbox/compare.ts, which prints what still differs.
 
 CONTROL API (no key; JSON in and out), under http://127.0.0.1:4010/__control
   GET  /state                    everything the server holds, including settings and the clock
@@ -63,11 +64,12 @@ ASSUMPTIONS. The docs are silent; the less convenient reading was taken.
    9. card_id of a new-card payment is null until `completed`, and stays null if it failed.
   10. A payment also sends card.issued, topup.completed and card.transaction, before payment.completed.
       Amounts of card.transaction sit flat in data, beside card_id and client_ref.
-  11. Freeze before switch-on answers 409 CARD_NOT_ACTIVE. A frozen card keeps status "active" in
-      GET /cards/{id}, with frozen: true. A frozen card can still be loaded.
+  11. As in the sandbox: a card can be frozen before it is switched on, a frozen card has status "frozen" and
+      frozen: true, and it can still be loaded.
   12. Ledger types other than card_topup are guesses (deposit, card_issue, return, refund).
       Rows carry no payment id. Many clients of ours share it, so match on card_id and client_ref.
-  13. Prices are not rounded to cents: 10.01 costs 10.3103. amount_usd takes at most 2 decimals.
+  13. Prices are rounded up to a cent, as in the sandbox: 10.01 costs 10.32. How our own fee is rounded
+      is not known, so it is not rounded here. amount_usd takes at most 2 decimals (the sandbox rounds it).
   14. Loads of 800 or more also wait for the manual check when they come from a payment: 10 minutes.
   15. Paying a payment that is not `waiting` in the sandbox answers 400 BAD_REQUEST.
   16. Webhook waits (1, 5, 15 min, 1, 3, 6, 12 h) count from the previous attempt.
@@ -94,6 +96,7 @@ export const DEFAULTS = {
   revoked_keys: [], // whole keys, without "Bearer"
   list_shows_address: false,
   no_addresses: false, // as Vibed's own sandbox: every payment has the same text instead of an address
+  open_cards_max: null, // Vibed's sandbox has 50. When full, a payment for a new card can't be paid and stays waiting
   rate_limit_at: "order", // or "create"
   paid_ms: 200, // paid -> processing
   load_ms: 500, // processing -> final
@@ -218,7 +221,7 @@ export async function startFakeVibed({ port = 4010, settings = {} } = {}) {
   function quote(type, online, amount) {
     const p = priceOf(online);
     const issue = type === "card" ? micro(p.card_issue_usd) : 0;
-    const load = amount + Math.round((amount * p.topup_fee_percent) / 100) + micro(p.topup_fixed_fee_usd);
+    const load = Math.ceil((amount + Math.round((amount * p.topup_fee_percent) / 100) + micro(p.topup_fixed_fee_usd)) / 10_000) * 10_000;
     return { issue, load, fee: Math.round((amount * S.settings.partner_fee_percent) / 100) };
   }
 
@@ -388,17 +391,22 @@ export async function startFakeVibed({ port = 4010, settings = {} } = {}) {
     if (!card) throw new ApiError(404, "CARD_NOT_FOUND");
     return card;
   }
-  function readyCard(id) {
+  function madeCard(id) {
     const card = getCard(id);
     if (card.status !== "active") throw new ApiError(409, "CARD_NOT_READY");
+    return card;
+  }
+  function readyCard(id) {
+    const card = madeCard(id);
     if (!card.on) throw new ApiError(409, "CARD_NOT_ACTIVE");
     return card;
   }
   function cardView(card, reveal) {
     if (reveal) readyCard(card.id);
-    const { id, status, type, client_ref, name, email, created_at, frozen } = card;
+    const { id, type, client_ref, name, email, created_at, frozen } = card;
+    const status = card.status === "active" && frozen ? "frozen" : card.status;
     const view = { id, status, type, wallet_method: type === "online" ? "none" : "link", client_ref, name, email, created_at, frozen };
-    if (status !== "active") return view;
+    if (card.status !== "active") return view;
     if (!card.on) return { ...view, activation_pending: true };
     view.last4 = card.number.slice(-4);
     view.balance_usd = usd(card.balance);
@@ -444,15 +452,22 @@ export async function startFakeVibed({ port = 4010, settings = {} } = {}) {
       readyCard(id);
       return card.wallet_manual ? { id, status: "manual" } : { id, status: "link", wallet_link: `https://wallet.invalid/${randomUUID()}` };
     }],
-    ["POST", "/cards/:id/freeze", ({ id }) => { readyCard(id).frozen = true; return { id, status: "frozen" }; }],
-    ["POST", "/cards/:id/unfreeze", ({ id }) => { readyCard(id).frozen = false; return { id, status: "active" }; }],
-    ["POST", "/sandbox/payments/:id/pay", ({ id }) => { const p = getPayment(id); pay(p); return paymentView(p); }],
+    ["POST", "/cards/:id/freeze", ({ id }) => { madeCard(id).frozen = true; return { id, status: "frozen" }; }],
+    ["POST", "/cards/:id/unfreeze", ({ id }) => { madeCard(id).frozen = false; return { id, status: "active" }; }],
+    ["POST", "/sandbox/payments/:id/pay", ({ id }) => {
+      const p = getPayment(id), max = S.settings.open_cards_max;
+      if (max !== null && p.purpose === "card" && p.status === "waiting" && [...S.cards.values()].filter((c) => c.status === "active").length >= max)
+        throw new ApiError(400, "BAD_REQUEST", `The sandbox holds up to ${max} open cards. Close some or reset.`);
+      pay(p);
+      return paymentView(p);
+    }],
     ["POST", "/sandbox/cards/:id/activate", ({ id }) => { const card = getCard(id); card.on = true; return cardView(card); }],
     ["POST", "/sandbox/cards/:id/transactions", ({ id, body }) => {
       const card = readyCard(id), amount = micro(body.amount_usd);
       if (!(amount > 0)) throw new ApiError(400, "BAD_AMOUNT");
       const declined = card.frozen ? "Card is frozen" : amount > card.balance ? "Insufficient funds" : body.outcome === "declined" ? "Declined" : null;
-      return addTransaction(card, body.merchant ?? "TEST SHOP", -amount, declined ? "declined" : "success", declined);
+      const transaction = addTransaction(card, body.merchant ?? "TEST SHOP", -amount, declined ? "declined" : "success", declined);
+      return { card_id: id, transaction, balance_usd: usd(card.balance) };
     }],
     ["POST", "/sandbox/reset", () => { const keep = S.settings; reset(); S.settings = keep; return { ok: true }; }],
   ];

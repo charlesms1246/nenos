@@ -4,7 +4,7 @@ import { buildClose, buildLoad, buildReturn, coSign, type Chain, STALE } from ".
 import { Quota, Refused, MAX_LEVELS } from "./limits.ts";
 import { fromBase } from "./money.ts";
 import type { LoadRequest, Store } from "./store.ts";
-import { checkPayment, quote, VibedError, type CardType, type Quote, type Vibed } from "./vibed.ts";
+import { checkPayment, partnerFee, quote, VibedError, type CardType, type Quote, type Vibed } from "./vibed.ts";
 
 export { Refused };
 
@@ -147,7 +147,7 @@ export class Loads {
         state: "quoted", signature: null, createdAt: this.#now(), recordClosed: false, ...signing,
       });
     }
-    return { status: "sign", tx, quote: q, total };
+    return { status: "sign", tx, quote: { ...q, vibedFee: total - q.onCard - q.cardPrice - q.ourFee }, total };
   }
 
   /** Takes the transaction back from the wallet, adds our signature and sends it. */
@@ -249,7 +249,7 @@ export class Loads {
     for (const r of await vibed.ledger()) if (r.clientRef) net.set(r.clientRef, (net.get(r.clientRef) ?? 0) + Number(r.amountUsd));
     for (const { requestId, amount, onCard, at } of open) {
       // Our own fee is not part of it. We pay that back from our own money.
-      const fee = (onCard * BigInt(this.#d.partnerFeeBps) + 9_999n) / 10_000n;
+      const fee = partnerFee(onCard, this.#d.partnerFeeBps);
       if ((net.get(requestId) ?? 0) * 1e6 >= Number(amount - fee) - 5_000) store.credited(requestId);
       else if (this.#now() - at > 15 * MINUTE) page("Vibed's ledger does not show all the money of this failed load", requestId);
     }

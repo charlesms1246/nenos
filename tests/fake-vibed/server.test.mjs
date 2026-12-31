@@ -65,10 +65,12 @@ test("completed: waiting, paid, processing, completed; then the card switches on
   assert.equal(card.activation_pending, true);
   assert.ok(!("balance_usd" in card) && !("last4" in card));
   assert.equal((await api("GET", `/cards/${card.id}?reveal=true`)).body.error.code, "CARD_NOT_ACTIVE");
-  assert.equal((await api("POST", `/cards/${card.id}/freeze`)).body.error.code, "CARD_NOT_ACTIVE");
+  // As in Vibed's sandbox, and the freeze is still there once the card works.
+  assert.equal((await api("POST", `/cards/${card.id}/freeze`)).body.status, "frozen");
   await advance(30);
   card = await get(`/cards/${card.id}`);
   assert.ok(!("activation_pending" in card));
+  assert.deepEqual([card.status, card.frozen], ["frozen", true]);
   assert.equal(card.balance_usd, 10);
   assert.equal((await get("/balance")).balance_usd, 1000);
   assert.deepEqual(types(), ["card.issued", "topup.completed", "card.transaction", "payment.completed"]);
@@ -280,7 +282,7 @@ test("webhooks: repeated with the same id until 2xx; held ones go out in any ord
 
 test("cards: freeze declines purchases; reveal, wallet link, codes and busy answers", async () => {
   const card = await fake.control("/cards", { balance_usd: 50 });
-  const buy = async (amount_usd, more) => (await api("POST", `/sandbox/cards/${card.id}/transactions`, { amount_usd, merchant: "AMAZON", ...more })).body.status;
+  const buy = async (amount_usd, more) => (await api("POST", `/sandbox/cards/${card.id}/transactions`, { amount_usd, merchant: "AMAZON", ...more })).body.transaction.status;
   assert.equal(await buy(12.5), "success");
   assert.equal(await buy(1, { outcome: "declined" }), "declined");
   assert.equal(await buy(100), "declined");
@@ -304,6 +306,23 @@ test("cards: freeze declines purchases; reveal, wallet link, codes and busy answ
   assert.equal((await get(`/cards/${card.id}/codes`)).codes.length, 1);
   await advance(1801);
   assert.equal((await get(`/cards/${card.id}/codes`)).codes.length, 0);
+});
+
+test("prices are rounded up to a cent", async () => {
+  await fake.control("/settings", { partner_fee_percent: 0 });
+  const p = await order({ card_type: "online", amount_usd: 10.01, phone: undefined });
+  assert.equal(p.pay_amount, 20.55); // the card, and 10.50 for the load, which is what the sandbox asked for one on 2026-12-31
+});
+
+test("a full sandbox refuses the pay call for a new card and leaves the payment waiting; top-ups still work", async () => {
+  await fake.control("/settings", { open_cards_max: 1 });
+  const card = await fake.control("/cards", { balance_usd: 50 });
+  const p = await order();
+  const refused = await pay(p);
+  assert.deepEqual([refused.status, refused.body.error.code], [400, "BAD_REQUEST"]);
+  assert.equal((await get(`/payments/${p.id}`)).status, "waiting");
+  const topup = (await api("POST", "/payments", { type: "topup", card_id: card.id, amount_usd: 20 })).body;
+  assert.equal((await pay(topup)).body.status, "paid");
 });
 
 test("the payment list hides pay_address by default; a quote can be falsified; requests are logged", async () => {
