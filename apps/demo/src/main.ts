@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { address, createKeyPairSignerFromBytes, createSolanaRpc } from "@solana/kit";
+import { address, createKeyPairSignerFromBytes } from "@solana/kit";
+import { connect } from "@nenos/client";
 import { createDemo, Pool } from "./pool.ts";
 import { makeWorld } from "./world.ts";
 
@@ -15,7 +16,7 @@ function env(name: string): string {
 const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`);
 
 const vibedKey = env("VIBED_API_KEY");
-const rpc = createSolanaRpc(env("SOLANA_RPC_URL"));
+const rpc = connect(env("SOLANA_RPC_URL"));
 if (!vibedKey.startsWith("vbd_test_")) throw new Error("Only a Vibed test key is allowed");
 if ((await rpc.getGenesisHash().send()) === MAINNET) throw new Error("The demo does not run on mainnet");
 const bank = await createKeyPairSignerFromBytes(new Uint8Array(JSON.parse(readFileSync(env("BANK_KEY_FILE"), "utf8"))));

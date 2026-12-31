@@ -2,13 +2,12 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
-  appendTransactionMessageInstructions, assertIsSendableTransaction, compileTransaction, createKeyPairSignerFromPrivateKeyBytes, createSignableMessage,
-  createTransactionMessage, getBase64EncodedWireTransaction, getSignatureFromTransaction, getTransactionDecoder, getTransactionEncoder,
-  partiallySignTransaction, setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash, type Address, type Instruction,
-  type KeyPairSigner, type Rpc, type SolanaRpcApi,
+  createKeyPairSignerFromPrivateKeyBytes, createSignableMessage, getTransactionDecoder, getTransactionEncoder, partiallySignTransaction,
+  type Address, type Instruction, type KeyPairSigner, type Rpc, type SolanaRpcApi,
 } from "@solana/kit";
 import { createSeat, findOrgPda, getCreateOrgInstructionAsync, setHolder } from "@nenos/client";
 import { giveMoney } from "@nenos/card-service/test-money";
+import { send as sendAll } from "./send.ts";
 
 const SEATS: { title: string; path: number[]; person?: string; limit: number; signMax: number; manages?: boolean; placedBy?: number }[] = [
   { title: "Finance lead", path: [], person: "Priya Nair", limit: 1560, signMax: 500, manages: true },
@@ -60,20 +59,7 @@ export async function makeWorld({ rpc, mint, bank, api, vibed, vibedKey }: Place
   const holder = (seat: number) => keys.get(SEATS[seat]!.person!)!;
   const boss = keys.get("Owner")!;
 
-  const send = async (instructions: Instruction[], signers: KeyPairSigner[], until: "confirmed" | "finalized" = "confirmed") => {
-    const { value } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send();
-    const tx = await partiallySignTransaction([bank, ...signers].map((s) => s.keyPair), compileTransaction(appendTransactionMessageInstructions(instructions,
-      setTransactionMessageLifetimeUsingBlockhash(value, setTransactionMessageFeePayer(bank.address, createTransactionMessage({ version: "legacy" }))))));
-    assertIsSendableTransaction(tx);
-    await rpc.sendTransaction(getBase64EncodedWireTransaction(tx), { encoding: "base64", preflightCommitment: "confirmed" }).send();
-    for (let i = 0; i < 180; i++) {
-      const { value: [status] } = await rpc.getSignatureStatuses([getSignatureFromTransaction(tx)]).send();
-      if (status?.err) throw new Error("Solana refused the set-up");
-      if (status?.confirmationStatus === "finalized" || status?.confirmationStatus === until) return;
-      await sleep(500);
-    }
-    throw new Error("the set-up was not confirmed");
-  };
+  const send = (instructions: Instruction[], signers: KeyPairSigner[], until?: "finalized") => sendAll(rpc, instructions, [bank, ...signers], until);
 
   const orgId = randomBytes(8).readBigUInt64LE();
   const [org] = await findOrgPda({ orgId });
@@ -96,13 +82,15 @@ export async function makeWorld({ rpc, mint, bank, api, vibed, vibedKey }: Place
   // From here on everything goes through the card service, as it does for a real person.
   const call = async (token: string | null, method: string, path: string, body?: object) => {
     const response = await fetch(api + path, {
-      method, headers: token ? { authorization: `Bearer ${token}` } : {}, body: body && JSON.stringify(body), signal: AbortSignal.timeout(30_000),
+      method, headers: token ? { authorization: `Bearer ${token}` } : {}, body: body && JSON.stringify(body), signal: AbortSignal.timeout(90_000),
     });
     const answer = (await response.json()) as any;
     if (!response.ok) throw new Error(`${method} ${path}: ${answer.error}`);
     return answer;
   };
-  await Promise.all(CARDS.map(async ([seat, type, onCard, bought], i) => {
+  // Ordered one after another, which a public Solana node can keep up with. The waiting happens together.
+  const arriving: Promise<void>[] = [];
+  for (const [i, [seat, type, onCard, bought]] of CARDS.entries()) {
     const who = holder(seat);
     const { message } = await call(null, "POST", "/signin/challenge", { wallet: who.address });
     const [signed] = await who.signMessages([createSignableMessage(message)]);
@@ -111,21 +99,25 @@ export async function makeWorld({ rpc, mint, bank, api, vibed, vibedKey }: Place
     const { tx } = await call(token, "POST", "/loads", { id, org, seat, onCard, newCard: { type, ...(type === "standard" && { phone: `+1415555010${i}` }) } });
     const back = await partiallySignTransaction([who.keyPair], getTransactionDecoder().decode(Buffer.from(tx, "base64")));
     await call(token, "POST", `/loads/${id}/submit`, { tx: Buffer.from(getTransactionEncoder().encode(back)).toString("base64") });
-    // A standard card can take many minutes to switch on.
-    for (let tries = 0; ; tries++) {
-      const { state } = await call(token, "GET", `/loads/${id}`);
-      if (state === "completed") break;
-      if (state === "owed" || state === "returned" || tries > 1200) throw new Error(`the card for seat ${seat} is ${state}`);
-      await sleep(1000);
-    }
-    const { card } = await call(token, "GET", `/orgs/${org}/seats/${seat}/card`);
-    for (const [merchant, amount_usd, outcome] of bought) {
-      const response = await fetch(`${vibed}/sandbox/cards/${card.id}/transactions`, {
-        method: "POST", headers: { authorization: `Bearer ${vibedKey}`, "content-type": "application/json" }, body: JSON.stringify({ merchant, amount_usd, outcome }),
-      });
-      if (!response.ok) throw new Error(`a made-up purchase was refused: ${response.status}`);
-    }
-    await call(token, "DELETE", "/session");
-  }));
+    arriving.push((async () => {
+      // A standard card can take many minutes to switch on.
+      for (let tries = 0; ; tries++) {
+        const { state } = await call(token, "GET", `/loads/${id}`);
+        if (state === "completed") break;
+        if (state === "owed" || state === "returned" || tries > 900) throw new Error(`the card for seat ${seat} is ${state}`);
+        await sleep(2000);
+      }
+      const { card } = await call(token, "GET", `/orgs/${org}/seats/${seat}/card`);
+      for (const [merchant, amount_usd, outcome] of bought) {
+        const response = await fetch(`${vibed}/sandbox/cards/${card.id}/transactions`, {
+          method: "POST", headers: { authorization: `Bearer ${vibedKey}`, "content-type": "application/json" }, body: JSON.stringify({ merchant, amount_usd, outcome }),
+        });
+        if (!response.ok) throw new Error(`a made-up purchase was refused: ${response.status}`);
+      }
+      await call(token, "DELETE", "/session");
+    })());
+    arriving.at(-1)!.catch(() => {}); // reported below, also when a later order fails first
+  }
+  await Promise.all(arriving);
   return { org, name: "Northwind", code: "NWND", madeAt: Date.now(), owner, people, titles: SEATS.map((s) => s.title) };
 }
