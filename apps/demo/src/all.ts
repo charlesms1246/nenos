@@ -50,6 +50,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => 
 
 /** Each part gets only the settings it needs, so the website never holds a key. */
 async function start(name: string, args: string[], env: Record<string, string>, ready: string, cwd?: string) {
+  if (ending) return; // a part that failed must not leave the later ones running
   const child = spawn(process.execPath, args, { cwd, env: { PATH: process.env.PATH!, NODE_ENV: "production", ...env }, stdio: "inherit" });
   children.push(child);
   child.once("exit", (code) => {
