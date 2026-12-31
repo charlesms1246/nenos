@@ -1,12 +1,12 @@
 #!/bin/bash
 # Every test that needs only Node, the Solana node and a browser. One line for each suite; ends with an error if one fails or says nothing.
 #   CHROMIUM=<Chromium-based browser> tests/all.sh
-# Needs target/deploy/nenos.so, built with the test-mint feature, and the internet the first time. Builds the website first, so do not run it next to a site served from apps/web.
-# Suites in one group run side by side and share no port. Two groups never do.
+# Needs the program built with the test-mint feature, and the internet the first time. Builds the website first, so do not run it next to a site served from apps/web.
+# Suites in one group run side by side and share no port. The next group waits for all of them.
 set -uo pipefail
 cd -P "$(dirname "$0")/.." # the type check takes a linked folder for a second copy
 [ -x "${CHROMIUM:-}" ] || { echo "CHROMIUM must name a Chromium-based browser" >&2; exit 1; }
-[ -f target/deploy/nenos.so ] || { echo "target/deploy/nenos.so is missing" >&2; exit 1; }
+for made in target/deploy/nenos.so target/idl/nenos.json; do [ -f "$made" ] || { echo "$made is missing: run anchor build -- --features test-mint" >&2; exit 1; }; done
 [ -d tests/program/node_modules ] || (cd tests/program && npm ci --silent) || exit 1 # one card service test uses its packages
 LOGS="$(mktemp -d "${TMPDIR:-/tmp}/nenos-tests.XXXXXX")"
 echo "Full output: $LOGS"
