@@ -1,13 +1,13 @@
 #!/bin/bash
 # Turns an empty Debian server into the public demo. Runs on the server as root, and can be run again for a new version.
-#   setup.sh <site name>      expects app.tgz next to it, and SIGNER_KEY and DEMO_KEY the first time. Test money only.
+#   setup.sh <site name>...   expects app.tgz next to it, and SIGNER_KEY and DEMO_KEY the first time. Test money only.
 # The two keys are read by the user that also runs the website. Never use keys here that hold anything of value.
 set -euo pipefail
 umask 022
 cd "$(dirname "$0")"
-SITE="${1:-}"
 NODE=v22.24.0
-[[ "$SITE" =~ ^[a-z0-9-]+(\.[a-z0-9-]+)+$ ]] || { echo "Give the name of the site, such as demo.example.org" >&2; exit 1; }
+for name in "${@:-}"; do [[ "$name" =~ ^[a-z0-9-]+(\.[a-z0-9-]+)+$ ]] || { echo "Give the name of the site, such as demo.example.org" >&2; exit 1; }; done
+SITE="$1"
 [ -f app.tgz ] || { echo "app.tgz is missing" >&2; exit 1; }
 
 # First, so that a failure further on does not leave the keys lying here. Without new ones the old ones stay.
@@ -75,7 +75,7 @@ ProtectHome=yes
 WantedBy=multi-user.target
 UNIT
 # Caddy drops the X-Forwarded-For that a visitor sends and writes the address it saw. TRUSTED_PROXIES=1 counts on that.
-printf '%s {\n\theader Strict-Transport-Security max-age=2592000\n\treverse_proxy 127.0.0.1:3000\n}\n' "$SITE" > /etc/caddy/Caddyfile
+printf '%s {\n\theader Strict-Transport-Security max-age=2592000\n\treverse_proxy 127.0.0.1:3000\n}\n' "$(printf '%s, ' "$@" | sed 's/, $//')" > /etc/caddy/Caddyfile
 
 # True when the website answers. It is the last part to start, and waits for all the others.
 answers() {
