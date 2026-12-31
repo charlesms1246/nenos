@@ -23,9 +23,19 @@ export async function connect(wallet: SolanaWallet) {
   return accounts[0];
 }
 
+/** After a page has loaded, a wallet can take a moment to say that it is there. */
+const appears = (name: string) => new Promise<void>((resolve) => {
+  const there = () => listWallets().some((w) => w.name === name);
+  if (there()) return resolve();
+  const end = () => { stop(); clearTimeout(timer); resolve(); };
+  const stop = watchWallets(() => { if (there()) end(); });
+  const timer = setTimeout(end, 5000);
+});
+
 /** Finds the wallet holding the signed-in address again, for example after a reload. */
 async function find(address: string): Promise<[SolanaWallet, WalletAccount]> {
   const last = localStorage.getItem(LAST);
+  if (last) await appears(last);
   const wallets = listWallets().sort((a, b) => Number(b.name === last) - Number(a.name === last));
   for (const silent of [true, false]) {
     for (const wallet of silent ? wallets : wallets.slice(0, 1)) {

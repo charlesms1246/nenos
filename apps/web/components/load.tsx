@@ -5,6 +5,7 @@ import { startLoad, submitLoad, type LoadInput } from "../app/actions.ts";
 import { dollars, toUnits, typedDollars } from "../lib/money.ts";
 import { signTransaction, walletError } from "../lib/wallet.ts";
 import { Limits, type Limit } from "./bars.tsx";
+import { useLive } from "../lib/live.ts";
 
 export type Quote = { tx: string; total: string; price: { onCard: string; cardPrice: string; vibedFee: string; ourFee: string } };
 const money = (text: string) => dollars(toUnits(text) ?? 0n);
@@ -27,6 +28,7 @@ export function LoadCard({ org, seat, wallet, limits, order = false, onlineOnly 
   waiting?: boolean;
 }) {
   const router = useRouter();
+  const live = useLive();
   const [amount, setAmount] = useState("");
   const [type, setType] = useState<"standard" | "online">(onlineOnly ? "online" : "standard");
   const [phone, setPhone] = useState("");
@@ -94,14 +96,14 @@ export function LoadCard({ org, seat, wallet, limits, order = false, onlineOnly 
         )}
         {!quote && (
           <label>{order ? "First amount on the card" : "Amount to put on the card"}
-            <span className="money large"><input inputMode="decimal" autoComplete="off" placeholder="0" value={amount} onChange={(e) => { setAmount(e.target.value); reset(); }} /></span>
+            <span className="money large"><input disabled={!live} inputMode="decimal" autoComplete="off" placeholder="0" value={amount} onChange={(e) => { setAmount(e.target.value); reset(); }} /></span>
           </label>
         )}
         {quote && (
           <Price quote={quote} />
         )}
         <div className="row">
-          <button className="button primary" disabled={step !== "" || waiting}>{step || (waiting ? "Your last load is on its way" : quote ? "Sign and load" : "See the full price")}</button>
+          <button className="button primary" disabled={!live || step !== "" || waiting}>{step || (waiting ? "Your last load is on its way" : quote ? "Sign and load" : "See the full price")}</button>
           {quote && step === "" && <button type="button" className="button" onClick={reset}>Change amount</button>}
         </div>
         {error && <p className="bad" role="alert">{error}</p>}

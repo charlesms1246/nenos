@@ -1,9 +1,15 @@
 // Plays the trial on a running site, as a visitor would, and says how long each step took. For checking a new host.
-//   CHROMIUM=<browser> node dev/visit.ts <address of the site>
-import { chromium, type Locator } from "playwright-core";
+//   CHROMIUM=<browser> [SLOW=1] node dev/visit.ts <address of the site>      SLOW: a cheap phone on a slow line
+import { chromium } from "playwright-core";
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
-const page = await browser.newPage();
+const page = await browser.newPage(process.env.SLOW ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : {});
+if (process.env.SLOW) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+  await cdp.send("Network.enable");
+  await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 150, downloadThroughput: 200_000, uploadThroughput: 90_000 });
+}
 page.setDefaultTimeout(150_000);
 let since = Date.now();
 const done = (what: string) => {
@@ -11,15 +17,8 @@ const done = (what: string) => {
   since = Date.now();
 };
 const bar = page.getByRole("region", { name: "Test wallet" });
-/** A button or a field is there a moment before its code is. A person is slower than that, this script is not. */
-const ready = async (part: Locator) => {
-  await part.waitFor();
-  while (!(await part.evaluate((e) => Object.keys(e).some((key) => key.startsWith("__reactProps"))))) await page.waitForTimeout(50);
-  return part;
-};
-const click = async (button: Locator) => (await ready(button)).click();
-const press = (name: string) => click(page.getByRole("button", { name }));
-const go = (name: string) => click(bar.getByRole("button", { name }));
+const press = (name: string) => page.getByRole("button", { name }).click();
+const go = (name: string) => bar.getByRole("button", { name }).click();
 try {
   await page.goto(process.argv[2]!);
   done("home page");
@@ -37,7 +36,7 @@ try {
   await press("Keep everyone listed and finish");
   await go("Open Sam's card as Sam");
   done("Dario's seat emptied");
-  await (await ready(page.getByLabel("Amount to put on the card"))).fill("50");
+  await page.getByLabel("Amount to put on the card").fill("50");
   await press("See the full price");
   await press("Sign and load");
   const link = page.getByRole("link", { name: "See it on Solana" });
@@ -51,7 +50,7 @@ try {
   await press("Sign and place");
   await go("Open Sam's card as Sam");
   done("Leo placed");
-  await (await ready(page.getByLabel("Amount to put on the card"))).fill("100");
+  await page.getByLabel("Amount to put on the card").fill("100");
   await press("See the full price");
   await go("Open the request as Leo");
   await page.getByRole("heading", { name: "Approvals" }).waitFor(); // the page before has a price button too

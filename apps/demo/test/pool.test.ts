@@ -66,7 +66,7 @@ test("a visitor has the Solana node to themselves for a while, unless no company
 });
 
 test("only the web server may take one", async () => {
-  const pool = new Pool({ file: ":memory:", make: maker().make, ready: 1 });
+  const pool = new Pool({ file: ":memory:", make: maker().make, ready: 1, perDay: 1 });
   await pool.fill();
   const demo = createDemo(pool, "secret", () => {});
   await new Promise<void>((done) => demo.listen(0, "127.0.0.1", done));
@@ -75,6 +75,8 @@ test("only the web server may take one", async () => {
   const headers = { authorization: "Bearer secret" };
   assert.equal((await fetch(url, { headers })).status, 404);
   assert.equal((await (await fetch(url, { method: "POST", headers })).json()).org, "org1");
+  await pool.fill();
+  assert.equal((await fetch(url, { method: "POST", headers })).status, 429, "used up for today");
   demo.close();
   demo.closeAllConnections();
 });

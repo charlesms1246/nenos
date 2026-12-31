@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { askIdentity, proveIdentity } from "../app/actions.ts";
 import { signMessage, walletError } from "../lib/wallet.ts";
 import { Copy } from "./copy.tsx";
+import { useLive } from "../lib/live.ts";
 
 export function CheckLink({ path }: { path: string }) {
   const [origin, setOrigin] = useState("");
@@ -12,6 +13,7 @@ export function CheckLink({ path }: { path: string }) {
 
 export function ProveSeat({ id, wallet, seats }: { id: string; wallet: string; seats: { org: string; seat: number; label: string; badge: string }[] }) {
   const [at, setAt] = useState(0);
+  const live = useLive();
   const [step, setStep] = useState("");
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
@@ -39,7 +41,7 @@ export function ProveSeat({ id, wallet, seats }: { id: string; wallet: string; s
         <legend>They will see this seat, your title and your name</legend>
         {seats.map((s, i) => <label key={`${s.org}${s.seat}`} className="check"><input type="radio" name="seat" checked={at === i} onChange={() => setAt(i)} />{s.label} <span className="badge">{s.badge}</span></label>)}
       </fieldset>
-      <button className="button primary" disabled={step !== ""}>{step || "Sign and show"}</button>
+      <button className="button primary" disabled={!live || step !== ""}>{step || "Sign and show"}</button>
       {error && <p className="bad" role="alert">{error}</p>}
       <p className="muted">You sign a message. It moves no money.</p>
     </form>

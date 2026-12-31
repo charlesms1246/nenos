@@ -6,11 +6,13 @@ import { dollars, toUnits } from "../lib/money.ts";
 import { signTransaction, walletError } from "../lib/wallet.ts";
 import { Limits, type Limit } from "./bars.tsx";
 import { Price, TRUST, type Quote } from "./load.tsx";
+import { useLive } from "../lib/live.ts";
 
 /** One request. The price is asked for again here, and the same request id is signed. */
 export function Approval({ id, wallet, total, limits }: { id: string; wallet: string; total: string; limits: Limit[] }) {
   const router = useRouter();
   const [quote, setQuote] = useState<Quote | null>(null);
+  const live = useLive();
   const [step, setStep] = useState("");
   const [error, setError] = useState("");
 
@@ -48,7 +50,7 @@ export function Approval({ id, wallet, total, limits }: { id: string; wallet: st
       <div>
         {quote ? <Price quote={quote} /> : <dl className="price"><dt className="total">Leaves the company vault, with fees</dt><dd className="total">{dollars(toUnits(total) ?? 0n)}</dd></dl>}
         <div className="row">
-          <button className="button primary" disabled={step !== ""} onClick={quote ? sign : price}>{step || (quote ? "Sign and load" : "See the full price")}</button>
+          <button className="button primary" disabled={!live || step !== ""} onClick={quote ? sign : price}>{step || (quote ? "Sign and load" : "See the full price")}</button>
           {step === "" && <button className="button" onClick={refuse}>Decline</button>}
         </div>
         {error && <p className="bad" role="alert">{error}</p>}

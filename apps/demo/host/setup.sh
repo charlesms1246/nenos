@@ -75,7 +75,7 @@ ProtectHome=yes
 WantedBy=multi-user.target
 UNIT
 # Caddy drops the X-Forwarded-For that a visitor sends and writes the address it saw. TRUSTED_PROXIES=1 counts on that.
-printf '%s {\n\treverse_proxy 127.0.0.1:3000\n}\n' "$SITE" > /etc/caddy/Caddyfile
+printf '%s {\n\theader Strict-Transport-Security max-age=2592000\n\treverse_proxy 127.0.0.1:3000\n}\n' "$SITE" > /etc/caddy/Caddyfile
 
 # True when the website answers. It is the last part to start, and waits for all the others.
 answers() {

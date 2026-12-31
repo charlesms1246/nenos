@@ -117,8 +117,18 @@ test("when no company is ready, a visitor is told so and may keep asking", { tim
     const answered = page.waitForResponse((r) => r.request().method() === "POST");
     await page.getByRole("button", { name: "Try it with test money" }).click();
     await answered;
-    await page.getByText("The next test company is being made. Try again in a minute.").waitFor();
+    await page.getByText("The next test company is being made. Try again in a few minutes.").waitFor();
   }
+});
+
+test("a button waits until the page can act on it", { timeout: 60_000 }, async () => {
+  const page = await on.visitor();
+  await page.route("**/*.js", (route) => route.abort());
+  await page.goto(on.site);
+  const button = page.getByRole("button", { name: "Try it with test money" });
+  await button.waitFor();
+  assert.ok(await button.isDisabled());
+  assert.equal(await page.getByText("This browser cannot sign").count(), 0);
 });
 
 test("a browser that cannot sign says so before anything is pressed", { timeout: 60_000 }, async () => {

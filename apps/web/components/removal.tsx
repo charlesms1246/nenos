@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { confirmRemoval, endRemoval, startChange, startRemoval, submitChange, type Change } from "../app/actions.ts";
 import { signMessage, signTransaction, walletError } from "../lib/wallet.ts";
+import { useLive } from "../lib/live.ts";
 
 const need = <T,>(answer: { ok?: T; error?: string }): T => {
   if (answer.error !== undefined) throw new Error(answer.error);
@@ -47,10 +48,11 @@ function useSteps() {
 
 /** The first signature stops loads and freezes cards. The second empties the seat on Solana. */
 export function RemovalButton({ org, wallet, seat, stopped }: { org: string; wallet: string; seat: number; stopped: boolean }) {
+  const live = useLive();
   const { step, error, run } = useSteps();
   return (
     <>
-      <div className="row"><button className="button primary" disabled={step !== ""} onClick={() => run((say) => (stopped ? empty : stop)(org, wallet, seat, say))}>
+      <div className="row"><button className="button primary" disabled={!live || step !== ""} onClick={() => run((say) => (stopped ? empty : stop)(org, wallet, seat, say))}>
         {step || (stopped ? "Sign and empty the seat" : "Sign and stop their loads")}
       </button></div>
       {error && <p className="bad" role="alert">{error}</p>}
@@ -62,6 +64,7 @@ export interface Below { id: number; title: string; person: string; holder: stri
 
 /** Everyone below needs a decision. People placed by someone who goes start as "empty". */
 export function PeopleBelow({ org, wallet, seat, seq, gone, people, frozen }: { org: string; wallet: string; seat: number; seq: number; gone: string[]; people: Below[]; frozen: boolean }) {
+  const live = useLive();
   const { step, error, run, router } = useSteps();
   const [chosen, setChosen] = useState<Record<number, "keep" | "empty">>({});
   const going = new Set(gone);
@@ -85,7 +88,7 @@ export function PeopleBelow({ org, wallet, seat, seq, gone, people, frozen }: { 
           {people.map((p) => (
             <li key={p.id}>
               <div><b>{p.person}</b><small>{p.title}. {p.limits}</small><small>Placed by {p.placer}</small></div>
-              <fieldset disabled={step !== "" || p.leaving}>
+              <fieldset disabled={!live || step !== "" || p.leaving}>
                 <legend className="unseen">{p.person}, {p.title}</legend>
                 {(["keep", "empty"] as const).map((c) => (
                   <label key={c} className="check"><input type="radio" name={`seat-${p.id}`} checked={choice.get(p.id) === c} onChange={() => setChosen({ ...chosen, [p.id]: c })} />{c === "keep" ? "Keep" : "Empty the seat"}</label>
@@ -97,7 +100,7 @@ export function PeopleBelow({ org, wallet, seat, seq, gone, people, frozen }: { 
       )}
       <div className="row">
         {out.length > 0 ? (
-          <button className="button primary" disabled={step !== "" || open > 0} onClick={() => run(async (say) => {
+          <button className="button primary" disabled={!live || step !== "" || open > 0} onClick={() => run(async (say) => {
             for (const p of out) {
               const named: Say = (text) => say(`${p.person}: ${text.toLowerCase()}`);
               if (!p.leaving) await stop(org, wallet, p.id, named);
@@ -105,7 +108,7 @@ export function PeopleBelow({ org, wallet, seat, seq, gone, people, frozen }: { 
             }
           })}>{step || `Empty ${out.length} ${out.length === 1 ? "seat" : "seats"}`}</button>
         ) : (
-          <button className="button primary" disabled={step !== "" || open > 0 || !frozen} onClick={() => run(async (say) => {
+          <button className="button primary" disabled={!live || step !== "" || open > 0 || !frozen} onClick={() => run(async (say) => {
             say("Finishing");
             need(await endRemoval(org, seat, seq));
             router.push(`/${org}/seats/${seat}`);

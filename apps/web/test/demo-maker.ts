@@ -11,7 +11,7 @@ export async function startDemo(local: Awaited<ReturnType<typeof startLocal>>, c
   const place = { rpc: createSolanaRpc(local.rpc), bank, mint: local.mint, api: local.api, vibed: local.fake.url, vibedKey: "vbd_test_local" };
   const made = await Promise.all(Array.from({ length: companies }, () => makeWorld(place)));
   const keys = made.flatMap((w) => [w.owner, ...w.people].map((p) => p.key));
-  const pool = new Pool({ file: ":memory:", ready: companies, perDay: companies, make: async () => made.shift()! });
+  const pool = new Pool({ file: ":memory:", ready: companies, perDay: companies + 2, make: async () => made.shift() ?? Promise.reject(new Error("none left")) });
   await pool.fill();
   const server = createDemo(pool, "test-token", () => {});
   await new Promise<void>((done) => server.listen(port, "127.0.0.1", done));

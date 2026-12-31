@@ -59,6 +59,11 @@ export class Pool {
     })().finally(() => { this.#filling = null; }));
   }
 
+  /** Nothing is left and nothing more is made today. */
+  get usedUp(): boolean {
+    return !this.#filling && this.#count() === 0 && (this.#db.prepare("select count(*) as n from made where at >= ?").get(this.#now() - DAY)!.n as number) >= this.#perDay;
+  }
+
   /** Hands one out. Nobody else ever gets the same one. */
   take(): World | null {
     const row = this.#db.prepare("delete from world where org = (select org from world where made_at >= ? order by made_at limit 1) returning json")
@@ -77,8 +82,9 @@ export function createDemo(pool: Pool, token: string, log: (line: string) => voi
     if (!timingSafeEqual(hash(req.headers.authorization ?? ""), hash(`Bearer ${token}`))) return answer(401, { error: "Not allowed." });
     if (req.method !== "POST" || req.url !== "/worlds/take") return answer(404, { error: "There is nothing here." });
     const world = pool.take();
+    if (!world && pool.usedUp) return answer(429, { error: "The test companies for today are used up." });
     refill();
-    return world ? answer(200, world) : answer(503, { error: "The next test company is being made. Try again in a minute." });
+    return world ? answer(200, world) : answer(503, { error: "The next test company is being made." });
   });
   return Object.assign(server, { refill });
 }

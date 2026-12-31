@@ -6,6 +6,7 @@ import { startChange, submitChange, type Change } from "../app/actions.ts";
 import { AddressCheck } from "./address-check.tsx";
 import { typedDollars } from "../lib/money.ts";
 import { signTransaction, walletError } from "../lib/wallet.ts";
+import { useLive } from "../lib/live.ts";
 
 interface Tools { org: string; wallet: string; seat: { id: number; title: string; limit: string; signMax: string; canManage: boolean; active: boolean; empty: boolean; open: boolean; seq: number; person: string | null }; below: number; places: { id: number; title: string }[] }
 
@@ -15,6 +16,7 @@ function ChangeDialog({ org, wallet, opener, title, children, submit, read }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const router = useRouter();
+  const live = useLive();
   const [step, setStep] = useState("");
   const [error, setError] = useState("");
 
@@ -41,7 +43,7 @@ function ChangeDialog({ org, wallet, opener, title, children, submit, read }: {
   }
   return (
     <>
-      <button className="button" onClick={() => { setError(""); dialog.current?.showModal(); }}>{opener}</button>
+      <button className="button" disabled={!live} onClick={() => { setError(""); dialog.current?.showModal(); }}>{opener}</button>
       <dialog ref={dialog} aria-label={title}>
         <form onSubmit={(e) => { e.preventDefault(); void send(new FormData(e.currentTarget)); }}>
           <h2>{title}</h2>

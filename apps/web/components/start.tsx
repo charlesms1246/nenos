@@ -5,10 +5,12 @@ import { startCompany, submitCompany } from "../app/actions.ts";
 import { typedDollars } from "../lib/money.ts";
 import { signTransaction, walletError } from "../lib/wallet.ts";
 import { AddressCheck } from "./address-check.tsx";
+import { useLive } from "../lib/live.ts";
 
 export function StartCompany({ wallet }: { wallet: string }) {
   const router = useRouter();
   const [who, setWho] = useState<"me" | "other" | null>(null);
+  const live = useLive();
   const [step, setStep] = useState("");
   const [error, setError] = useState("");
 
@@ -64,7 +66,7 @@ export function StartCompany({ wallet }: { wallet: string }) {
         <p>The wallet you signed in with becomes the owner. Only the owner can withdraw. Whoever gets this key can take everything in the vault.</p>
         <p className="key">{wallet}</p>
         <p>After this, the site cannot withdraw, change the top seat or change the owner. You do that with the owner tool on your own computer. It can also hand the company to a multisig.</p>
-        <div className="row"><button className="button primary" disabled={step !== ""}>{step || "Sign and create"}</button></div>
+        <div className="row"><button className="button primary" disabled={!live || step !== ""}>{step || "Sign and create"}</button></div>
         {error && <p className="bad" role="alert">{error}</p>}
       </section>
     </form>

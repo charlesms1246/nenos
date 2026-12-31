@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { freezeBranch, setFrozen } from "../app/actions.ts";
 import { signMessage, walletError } from "../lib/wallet.ts";
+import { useLive } from "../lib/live.ts";
 
 const SHOWN_SECONDS = 60;
 type Action = "reveal" | "codes" | "walletLink";
@@ -10,11 +11,12 @@ const TITLES: Record<Action, string> = { reveal: "Card details", codes: "Payment
 
 export function FreezeButton({ org, seat, frozen }: { org: string; seat: number; frozen: boolean }) {
   const router = useRouter();
+  const live = useLive();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   return (
     <>
-      <button className="button" disabled={busy} onClick={async () => {
+      <button className="button" disabled={!live || busy} onClick={async () => {
         setBusy(true);
         const answer = await setFrozen(org, seat, !frozen);
         setBusy(false);
@@ -28,11 +30,12 @@ export function FreezeButton({ org, seat, frozen }: { org: string; seat: number;
 
 export function FreezeBranch({ org, seat }: { org: string; seat: number }) {
   const router = useRouter();
+  const live = useLive();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   return (
     <>
-      <button className="button" disabled={busy} onClick={async () => {
+      <button className="button" disabled={!live || busy} onClick={async () => {
         setBusy(true);
         const answer = await freezeBranch(org, seat);
         setBusy(false);
@@ -47,6 +50,7 @@ export function FreezeBranch({ org, seat }: { org: string; seat: number }) {
 /** Shows secrets after a fresh signature, for a minute, and keeps them nowhere else. */
 export function CardSecrets({ org, seat, wallet, standard }: { org: string; seat: number; wallet: string; standard: boolean }) {
   const [shown, setShown] = useState<{ action: Action; details: Record<string, unknown> } | null>(null);
+  const live = useLive();
   const [busy, setBusy] = useState<Action | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -81,7 +85,7 @@ export function CardSecrets({ org, seat, wallet, standard }: { org: string; seat
   return (
     <>
       <div className="row">
-        {actions.map((a) => <button key={a} className="button" disabled={busy !== null} onClick={() => show(a)}>{busy === a ? "Waiting for your wallet" : { reveal: "Show card details", codes: "Get a payment code", walletLink: "Add to phone wallet" }[a]}</button>)}
+        {actions.map((a) => <button key={a} className="button" disabled={!live || busy !== null} onClick={() => show(a)}>{busy === a ? "Waiting for your wallet" : { reveal: "Show card details", codes: "Get a payment code", walletLink: "Add to phone wallet" }[a]}</button>)}
       </div>
       {error && <p className="bad" role="alert">{error}</p>}
       {shown && (

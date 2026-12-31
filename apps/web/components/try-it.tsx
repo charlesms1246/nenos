@@ -10,7 +10,7 @@ export function TryIt() {
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState("");
   const [error, setError] = useState("");
-  const [able, setAble] = useState(true);
+  const [able, setAble] = useState<boolean | null>(null); // not known until the page is live
   const [kept, setKept] = useState<DemoCompany | null>(null);
   useEffect(() => {
     void canRunDemo().then(setAble);
@@ -40,7 +40,7 @@ export function TryIt() {
     <div className="try">
       <button className="button primary big" disabled={busy || !able} onClick={() => start(kept)}>{busy ? stage : kept ? "Go on with your test company" : "Try it with test money"}</button>
       {kept && !busy && <button className="link" onClick={() => start(null)}>Start again with a new company</button>}
-      {!able ? <p className="bad" role="status">This browser cannot sign for the made-up people. Open this page in a current version of Chrome, Edge, Firefox or Safari.</p> : <p className="muted" role="status">{busy ? "This runs on a public Solana test network, so it can take half a minute." : "No wallet and no sign-up. You get a made-up company and play everyone in it."}</p>}
+      {able === false ? <p className="bad" role="status">This browser cannot sign for the made-up people. Open this page in a current version of Chrome, Edge, Firefox or Safari.</p> : <p className="muted" role="status">{busy ? "This runs on a public Solana test network, so it can take half a minute." : "No wallet and no sign-up. You get a made-up company and play everyone in it."}</p>}
       {error && <p className="bad" role="alert">{error}</p>}
     </div>
   );
