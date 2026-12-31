@@ -4,6 +4,7 @@ import { Approval } from "../../../components/approval.tsx";
 import { Person } from "../../../components/person.tsx";
 import { Shell } from "../../../components/shell.tsx";
 import { limitsOf } from "../../../lib/company.ts";
+import { endsSoon, lastDayText } from "../../../lib/last-day.ts";
 import { dollars, toUnits } from "../../../lib/money.ts";
 import { getViewer, waitingFor } from "../../../lib/viewer.ts";
 
@@ -34,6 +35,7 @@ export default async function Approvals({ params }: { params: Promise<{ org: str
                 <h2>{r.card_type ? `Order a virtual card (${r.card_type === "standard" ? "standard" : "online only"}) with ${amount} on it` : `Load ${amount} on their virtual card`}</h2>
                 <p><Person name={seat.person} seat={seat.id} /> <Link href={`/${org}/seats/${seat.id}`}>{seat.title}</Link> <span className="badge">{seat.badge}</span> <small>asked {ago(r.created_at)}, may sign for {dollars(seat.signMax)}</small></p>
                 {r.phone && <p>Payment codes will go to the number ending in {r.phone.slice(-4)}. Check that it is theirs.</p>}
+                {endsSoon(seat.until) && <p className="notice">Their last day in this seat is {lastDayText(seat.until!)} (UTC). After it their card is frozen, and what is on it then cannot be moved back.</p>}
               </div>
               <Approval id={r.id} wallet={wallet} total={r.total} limits={limitsOf(company, seat)} />
             </section>

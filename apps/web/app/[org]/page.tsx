@@ -90,7 +90,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ org: s
         <p><strong className="num">{dollars(top.left)}</strong> left of {dollars(top.limit)} this month. Limits reset on {company.resets}, UTC.</p>
       </div>
 
-      <Unfinished org={company.org} removals={openRemovals(company, wallet)} />
+      <Unfinished company={company} wallet={wallet} removals={openRemovals(company, wallet)} />
 
       <div className="split">
         <section className="panel tree" aria-labelledby="seats">

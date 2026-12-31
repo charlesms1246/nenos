@@ -37,19 +37,21 @@ export default async function Remove({ params }: { params: Promise<{ org: string
   const under = company.seats.filter((s) => s.id !== seat.id && s.path.includes(seat.id) && s.holder).length;
   const name = removal?.name ?? seat.person!;
   const leaver = removal?.wallet ?? seat.holder!;
-  // Their cards in other seats are frozen too, where this person is above the seat.
+  const ended = removal?.ended === 1;
+  const what = ended ? `Check what ${name} left` : `Remove ${name}`;
+  // After a removal their cards in other seats are frozen too, where this person is above the seat. When only a time ends, they are not.
   const places = [{ id: seat.id, seq }, ...inside.map((r) => ({ id: r.seat, seq: r.seq })),
-    ...company.seats.filter((s) => s.id !== seat.id && s.holder === leaver && isAbove(company, wallet, s.id) && !inside.some((r) => r.seat === s.id && r.seq === s.holderSeq)).map((s) => ({ id: s.id, seq: s.holderSeq }))];
+    ...company.seats.filter((s) => !ended && s.id !== seat.id && s.holder === leaver && isAbove(company, wallet, s.id) && !inside.some((r) => r.seat === s.id && r.seq === s.holderSeq)).map((s) => ({ id: s.id, seq: s.holderSeq }))];
   const others = company.seats.filter((s) => s.id !== seat.id && s.holder === leaver && !s.path.includes(seat.id));
 
   return (
     <Shell {...shell}>
       <nav className="crumbs" aria-label="Seats above">
-        <Link href={`/${org}/seats/${seat.id}`}>{seat.title}</Link><span aria-current="page">Remove {name}</span>
+        <Link href={`/${org}/seats/${seat.id}`}>{seat.title}</Link><span aria-current="page">{what}</span>
       </nav>
       <div className="title">
-        <h1>Remove {name}</h1>
-        <p>The seat keeps its limit and what was loaded this month. The team below keeps loading.</p>
+        <h1>{what}</h1>
+        <p>{ended && `The time of ${name} in this seat is over. `}The seat keeps its limit and what was loaded this month. The team below keeps loading.</p>
       </div>
       {cards.some((c) => c.state === "usable") && <Watch />}
       <div className="stack">
@@ -59,7 +61,7 @@ export default async function Remove({ params }: { params: Promise<{ org: string
       </section>
       <ol className="stack steps">
         <li className={`panel ${removal ? "done" : ""}`}>
-          <h2>{removal ? "Their loads are stopped" : "Stop their loads and freeze their cards"}</h2>
+          <h2>{removal ? (ended ? "Their time is over" : "Their loads are stopped") : "Stop their loads and freeze their cards"}</h2>
           {removal ? <Cards cards={cards} company={company} /> : (
             <>
               <p>{name} can no longer load, and every virtual card they have in seats below you is frozen. This comes first, so that no load can land on a card after it is frozen.</p>
@@ -68,7 +70,7 @@ export default async function Remove({ params }: { params: Promise<{ org: string
           )}
         </li>
         <li className={`panel ${!removal ? "later" : sits ? "" : "done"}`}>
-          <h2>{removal && !sits ? "The seat was emptied" : "Empty the seat"}</h2>
+          <h2>{removal && !sits ? (ended ? "The seat is free" : "The seat was emptied") : "Empty the seat"}</h2>
           {removal && !sits ? <p>You can <Link href={`/${org}/seats/${seat.id}`}>place someone new</Link> now or later. They get the same limits, and what was already loaded this month still counts.</p>
             : <p>This takes {name} off the seat on Solana.</p>}
           {removal && sits && <RemovalButton org={org} wallet={wallet} seat={seat.id} stopped />}
@@ -79,7 +81,8 @@ export default async function Remove({ params }: { params: Promise<{ org: string
           {others.length > 0 && <p className="notice">{name} also sits in {others.map((s, i) => <span key={s.id}>{i > 0 && ", "}<Link href={`/${org}/seats/${s.id}`}>{s.title}</Link></span>)}. That seat is not changed here.</p>}
           {removal && !sits && (
             <PeopleBelow org={org} wallet={wallet} seat={seat.id} seq={seq} people={people}
-              gone={[removal, ...inside].map((r: Removal) => r.wallet)} frozen={cards.every((c) => c.state !== "usable" && c.state !== "unknown")} />
+              // Someone who was placed in the same seat again is not gone, so their team starts as "keep".
+              gone={[removal, ...inside].filter((r) => company.seats[r.seat].holder !== r.wallet).map((r: Removal) => r.wallet)} frozen={cards.every((c) => c.state !== "usable" && c.state !== "unknown")} />
           )}
         </li>
       </ol>

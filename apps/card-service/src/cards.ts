@@ -128,10 +128,13 @@ export class Cards {
   async removal(org: Address, seat: number, wallet: Address, holderSeq: number | null = null) {
     const s = await standing(this.#d, org, seat, wallet);
     if (!isAbove(s)) throw new Refused(NOT_YOURS, 403);
+    if (holderSeq !== null) await this.#d.loads.noteGone(org, seat, holderSeq);
     const leaver = this.#store.leaver(org, seat, holderSeq);
     if (!leaver) return { holder: null, holderSeq: null, cards: [] };
     const cards = [];
-    for (const row of this.#store.cards({ org, holder: leaver.holder })) {
+    // By seat as well: without a card at that time, their wallet was not known here.
+    const theirs = (c: CardRow) => c.holder === leaver.holder || (c.seat === seat && c.holderSeq === leaver.holderSeq);
+    for (const row of this.#store.cards({ org }).filter(theirs)) {
       if (row.seat !== seat && !isAbove(await standing(this.#d, org, row.seat, wallet))) {
         cards.push({ id: row.id, seat: row.seat, outOfReach: true });
         continue;

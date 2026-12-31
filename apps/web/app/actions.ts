@@ -14,7 +14,7 @@ import { settled } from "../lib/settled.ts";
 import { toUnits } from "../lib/money.ts";
 import { closeCards, removedInside, stillSits } from "../lib/removal.ts";
 import { callService, COOKIE, getSession, ServiceError, getCard, type Load, type LoadAnswer } from "../lib/service.ts";
-import { waitingFor } from "../lib/viewer.ts";
+import { noteEndedNow, waitingFor } from "../lib/viewer.ts";
 
 type Result<T> = { ok: T; error?: undefined } | { ok?: undefined; error: string };
 async function result<T>(work: () => Promise<T>): Promise<Result<T>> {
@@ -153,7 +153,12 @@ export type Change =
   | { kind: "setTerms"; seat: number; limit?: string; signMax?: string; canManage?: boolean; active?: boolean; until?: number }
   | { kind: "moveSeat"; seat: number; newParent: number };
 
-export const startChange = async (org: string, change: Change) => result(() => callService<{ id: string; tx: string }>("POST", "/changes", { ...change, org }));
+export const startChange = async (org: string, change: Change) => result(async () => {
+  // Before the seat names someone else, or nobody.
+  const company = change.kind === "setHolder" ? await getCompany(org) : null;
+  if (company) await noteEndedNow(company);
+  return callService<{ id: string; tx: string }>("POST", "/changes", { ...change, org });
+});
 
 /** `label` is the new seat's title or the new person's name. It is kept here, not on the chain. */
 export const submitChange = async (org: string, change: Change, id: string, tx: string, label?: string) => result(async () => {

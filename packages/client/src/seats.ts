@@ -148,3 +148,7 @@ export async function returnLoad(
 
 /** True once the time of the person in this seat is over. They then count as gone, though their wallet is still written there. */
 export const timeOver = (seat: Pick<Seat, "until">, now = Date.now()) => seat.until !== 0n && BigInt(Math.floor(now / 1000)) >= seat.until;
+/** Block times are estimates, and two nodes can be a little apart. */
+const GRACE = 2 * 60_000;
+/** The same for what cannot be undone. `blockTime` is that of a final block, because our own clock may be wrong. After it, nobody can give more time. */
+export const surelyOver = (seat: Pick<Seat, "until">, blockTime: number) => Number.isFinite(blockTime) && timeOver(seat, blockTime - GRACE);

@@ -13,9 +13,9 @@ export const removedInside = (company: Company, removal: Removal) => getOpenRemo
   ? r.seq < removal.seq
   : r.started_at >= removal.started_at && company.seats[r.seat].path.includes(removal.seat)));
 
-/** Unfinished removals this person can go on with. One that only waits for a larger removal to end is left out. */
+/** Unfinished removals this person can go on with, or that the owner should know of. One that only waits for a larger removal to end is left out. */
 export function openRemovals(company: Company, wallet: string): Removal[] {
-  const open = getOpenRemovals(company.org).filter((r) => isAbove(company, wallet, r.seat));
+  const open = getOpenRemovals(company.org).filter((r) => isAbove(company, wallet, r.seat) || company.owner === wallet);
   return open.filter((r) => stillSits(company, r) || !open.some((o) => o !== r && removedInside(company, o).includes(r)));
 }
 

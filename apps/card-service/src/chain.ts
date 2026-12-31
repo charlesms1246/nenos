@@ -8,7 +8,7 @@ import {
 } from "@solana/kit";
 import {
   decodeLoadRecord, fetchAllMaybeSeat, fetchAllSeat, fetchMaybeOrg, fetchOrg, fetchSeat, fetchSeatPath, findLoadRecordPda, findSeatPda, findUsdcAccount, getCloseLoadInstructionAsync, getLoadRecordDecoder, load,
-  LOAD_RECORD_DISCRIMINATOR, NENOS_PROGRAM_ADDRESS, returnLoad, timeOver, TooDeep,
+  LOAD_RECORD_DISCRIMINATOR, NENOS_PROGRAM_ADDRESS, returnLoad, surelyOver, timeOver, TooDeep,
   type LoadRecord, type Org, type Seat,
 } from "@nenos/client";
 
@@ -71,14 +71,9 @@ export function glance(chain: Chain): Chain {
   return { ...chain, org: async (org) => (await look(org)).org, seatPath: async (org, seat) => pathIn((await look(org)).seats, seat) };
 }
 
-/** Block times are estimates, and two nodes can be a little apart. */
-const GRACE = 2 * 60_000;
-/**
- * The holder is gone for certain, for what cannot be undone. `blockTime` is the time of a final block from before the seat
- * was read. Our own clock may be wrong, and only a block can show that nobody can give more time any more.
- */
+/** The holder is gone for certain, for what cannot be undone. `blockTime` is from before the seat was read. */
 export const isGone = (seat: Seat, blockTime: number) =>
-  seat.holder === NOBODY && (seat.until === 0n || (Number.isFinite(blockTime) && timeOver(seat, blockTime - GRACE)));
+  seat.holder === NOBODY && (seat.until === 0n || surelyOver(seat, blockTime));
 /** Someone whose time in the seat is over is gone, although the chain still names them. Everything here reads seats through this. */
 export const present = (seat: Seat, now = Date.now()): Seat => (timeOver(seat, now) ? { ...seat, holder: NOBODY } : seat);
 

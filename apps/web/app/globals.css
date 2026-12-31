@@ -231,3 +231,4 @@ input[type=range]::-webkit-slider-thumb { appearance: none; width: 20px; height:
 .checked { max-width: 760px; } .halves, .evidence { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 20px; align-items: start; margin-bottom: 20px; }
 .evidence .plain li + li { margin-top: 18px; } .evidence .row, .halves .row { margin-top: 6px; } .evidence .row a { font: 13px/1.4 var(--code); } .evidence .plain p:not(.row) { font-size: 15px; }
 .halves .num + .num { padding-left: 10px; } @media (max-width: 720px) { .halves td.num { font-size: 14px; } }
+.stack:has(> .steps) { max-width: 820px; }

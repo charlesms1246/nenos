@@ -30,6 +30,9 @@ const open = () => {
       org text not null, seat integer not null, seq integer not null, wallet text not null, name text not null,
       started_at integer not null, done_at integer, primary key (org, seat, seq)
     ) strict;
+    create table if not exists ended (
+      org text not null, seat integer not null, seq integer not null, wallet text not null, name text not null, primary key (org, seat, seq)
+    ) strict;
     create table if not exists id_check (
       id text primary key, ends integer not null, org text not null, seat integer not null, seq integer not null, wallet text not null, holds integer not null
     ) strict;
@@ -44,6 +47,8 @@ const open = () => {
       unique (org, card, purchase)
     ) strict;
   `);
+  // For databases made before this column.
+  if (!db.prepare("select 1 from pragma_table_info('removal') where name = 'ended'").get()) db.exec("alter table removal add column ended integer not null default 0");
   const forget = () => db.prepare("update request set phone = null where phone is not null and created_at < ?").run(Date.now() - WAIT);
   forget();
   setInterval(forget, 3_600_000).unref();
@@ -99,9 +104,14 @@ export const getWaiting = (org: string) =>
 export const requestSigned = (id: string) => db().prepare("update request set needs_approval = 0, phone = null where id = ?").run(id);
 export const requestDeclined = (id: string, by: string) => db().prepare("update request set declined_by = ?, phone = null where id = ? and needs_approval = 1").run(by, id);
 
-export interface Removal { org: string; seat: number; seq: number; wallet: string; name: string; started_at: number; done_at: number | null }
-export const saveRemoval = (r: Omit<Removal, "started_at" | "done_at">) =>
-  db().prepare("insert or ignore into removal values (?, ?, ?, ?, ?, ?, null)").run(r.org, r.seat, r.seq, r.wallet, r.name, Date.now());
+export interface Removal { org: string; seat: number; seq: number; wallet: string; name: string; started_at: number; done_at: number | null; /** 1 when their time ran out, 0 when someone removed them. */ ended: number }
+export const saveRemoval = (r: Omit<Removal, "started_at" | "done_at" | "ended">, ended = 0) =>
+  db().prepare("insert or ignore into removal (org, seat, seq, wallet, name, started_at, ended) values (?, ?, ?, ?, ?, ?, ?)").run(r.org, r.seat, r.seq, r.wallet, r.name, Date.now(), ended);
+/** People whose time seems over. Kept so that they are not forgotten if someone else is placed before this is certain. */
+export type Ended = Pick<Removal, "org" | "seat" | "seq" | "wallet" | "name">;
+export const saveEnded = (e: Ended) => db().prepare("insert or ignore into ended values (?, ?, ?, ?, ?)").run(e.org, e.seat, e.seq, e.wallet, e.name);
+export const getEnded = (org: string) => db().prepare("select * from ended where org = ?").all(org) as unknown as Ended[];
+export const dropEnded = (e: Ended) => db().prepare("delete from ended where org = ? and seat = ? and seq = ?").run(e.org, e.seat, e.seq);
 export const getRemoval = (org: string, seat: number, seq: number) =>
   db().prepare("select * from removal where org = ? and seat = ? and seq = ?").get(org, seat, seq) as Removal | undefined;
 export const getOpenRemovals = (org: string) =>

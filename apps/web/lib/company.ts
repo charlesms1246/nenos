@@ -22,6 +22,8 @@ export interface Seat {
   leaving: boolean;
   /** When the time of the person in it ends, in milliseconds. */
   until: number | null;
+  /** Whose time in it is over, while nobody else was placed. They no longer count as the holder. */
+  ended: { wallet: string; name: string; until: bigint } | null;
   /** Every seat from here up to seat 0 is open. */
   open: boolean;
   /** Seat ids from this one up to seat 0. */
@@ -64,10 +66,11 @@ export const getCompany = cache(async (org: string): Promise<Company | null> => 
   const code = company?.code ?? codeOf(org);
   const leaving = new Set(getOpenRemovals(org).map((r) => `${r.seat}.${r.seq}`));
   // Someone whose time is over is gone, although the chain still names them.
-  const seats = chain.seats.map((s) => (timeOver(s, now.getTime()) ? { ...s, holder: NONE } : s)).map((s): Seat => ({
+  const seats = chain.seats.map((s) => (timeOver(s, now.getTime()) ? { ...s, holder: NONE, was: s.holder } : { ...s, was: NONE })).map((s): Seat => ({
     id: s.seatId, parent: s.seatId === 0 ? null : s.parent, holder: s.holder === NONE ? null : s.holder, holderSeq: s.holderSeq,
     limit: s.limit, spent: s.month === month ? s.spent : 0n, signMax: s.signMax, canManage: s.canManage, active: s.active,
     until: s.holder === NONE || s.until === 0n ? null : Number(min(s.until, LAST_SECOND)) * 1000,
+    ended: s.was === NONE ? null : { wallet: s.was, name: people.get(`${s.seatId}.${s.holderSeq}`) ?? short(s.was), until: s.until },
     leaving: s.holder !== NONE && leaving.has(`${s.seatId}.${s.holderSeq}`), open: true, path: [], left: 0n,
     title: titles.get(s.seatId) ?? `Seat ${s.seatId}`,
     person: s.holder === NONE ? null : people.get(`${s.seatId}.${s.holderSeq}`) ?? short(s.holder),

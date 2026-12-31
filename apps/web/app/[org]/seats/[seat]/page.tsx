@@ -56,7 +56,7 @@ export default async function SeatPage({ params, searchParams }: { params: Promi
             seat={{ id: seat.id, title: seat.title, limit: plain(seat.limit), signMax: plain(seat.signMax), canManage: seat.canManage, active: seat.active, empty: !seat.holder, open: seat.open, seq: seat.holderSeq, person: seat.person, lastDay: lastDayOf(seat.until) }} />
         )}
       </div>
-      <Unfinished org={org} removals={openRemovals(company, wallet).filter((r) => r.seat === seat.id)} />
+      <Unfinished company={company} wallet={wallet} removals={openRemovals(company, wallet).filter((r) => r.seat === seat.id)} />
       {closed && <p className="notice">{closed.id === seat.id ? "This branch is closed." : `${closed.title} is closed.`} Nobody here can load until someone above it reopens it.</p>}
       {above && !seat.active && <Suspense><Branch org={org} seat={seat.id} seats={company.seats.filter((s) => s.holder && s.path.includes(seat.id))} /></Suspense>}
 

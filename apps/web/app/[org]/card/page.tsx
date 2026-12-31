@@ -8,6 +8,7 @@ import { Mark, Shell } from "../../../components/shell.tsx";
 import { approverOf, limitsOf, type Company } from "../../../lib/company.ts";
 import { getRequests, WAIT, type LoadRow } from "../../../lib/db.ts";
 import { demoOn } from "../../../lib/demo.ts";
+import { lastDayText } from "../../../lib/last-day.ts";
 import { dollars, toUnits } from "../../../lib/money.ts";
 import { getCard, getLoad, type Load, type LoadState } from "../../../lib/service.ts";
 import { getViewer } from "../../../lib/viewer.ts";
@@ -54,7 +55,7 @@ export default async function MyCard({ params, searchParams }: { params: Promise
 
       <div className="split card-page">
         <div className="stack">
-          {seat.until && <p className="notice">Your last day in this seat is {new Date(seat.until - 1).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })} (UTC). After it you cannot load, and your card is frozen. What is on the card then cannot be moved back.</p>}
+          {seat.until && <p className="notice">Your last day in this seat is {lastDayText(seat.until)} (UTC). After it you cannot load, and your card is frozen. What is on the card then cannot be moved back.</p>}
           {card?.switchingOn && <p className="notice">Your card is switching on. This can take a few minutes. You can load it again after that.</p>}
           {seat.leaving && <p className="notice">You are being removed from this seat, so you cannot load.</p>}
           {view && seat.open && !seat.leaving && !card?.switchingOn && !card?.frozen && (

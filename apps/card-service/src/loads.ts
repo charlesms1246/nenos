@@ -258,6 +258,23 @@ export class Loads {
     }
   }
 
+  /** Our clock, corrected to the last final block. */
+  async #blockTime() {
+    const age = await this.#d.chain.age().catch(() => Infinity);
+    return this.#now() - age; // our clock after the answer, not before it
+  }
+
+  /** Writes down that someone left without a removal, such as when their time ended. Twice changes nothing. The sweep freezes their card. */
+  async noteGone(org: Address, seat: number, holderSeq: number) {
+    const { store, chain } = this.#d;
+    if (holderSeq < 1 || store.removing(org, seat, holderSeq)) return;
+    const blockTime = await this.#blockTime();
+    const now = await chain.seat(org, seat);
+    if (now.holderSeq < holderSeq || (now.holderSeq === holderSeq && !isGone(now, blockTime))) return;
+    const own = store.cards({ org, seat }).filter((c) => c.holderSeq === holderSeq);
+    store.startRemoval(org, seat, holderSeq, own[0]?.holder ?? EMPTY, own.map((c) => c.id));
+  }
+
   /**
    * Marks the cards of people who were taken out of their seat without going through us.
    */
@@ -270,7 +287,7 @@ export class Loads {
       if (store.removing(card.org, card.seat, card.holderSeq)) leave(card);
       else held.push(card);
     }
-    const blockTime = this.#now() - (await chain.age().catch(() => Infinity));
+    const blockTime = await this.#blockTime();
     const seats = await chain.someSeats(held.map((card) => ({ org: card.org as Address, seat: card.seat })));
     held.forEach((card, i) => {
       const seat = seats[i];

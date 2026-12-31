@@ -252,6 +252,30 @@ test("from the second their time is over someone proves nothing, sees no card de
   assert.equal((await c.vibed.card(card)).frozen, false);
 });
 
+test("someone whose time ran out is listed like a person who was removed, with or without a card, also after the seat is filled again", async () => {
+  const owner = await login(c.owner), manager = await login(c.manager);
+  const listed = (seat: number, seq: number, who = owner) => call(who, "GET", `/orgs/${c.org}/seats/${seat}/removal/${seq}`);
+  await c.place(2, c.stranger.address, BigInt(c.now() / 1000 + 60)); // the second person there
+  const card = await c.card();
+  await c.pass(60);
+  assert.equal((await listed(2, 2)).holder, null, "not certain yet");
+  await c.fake.control("/fault", { method: "POST", path: `/cards/${card}/freeze$`, status: 500, code: "INTERNAL", times: 1 });
+  await c.pass(121);
+  assert.equal((await listed(2, 2, await login(c.member))).status, 403);
+  assert.deepEqual((await listed(2, 2, manager)).cards.map((x: any) => [x.id, x.frozen]), [[card, false]]);
+  await c.loads.sweep(); // this freeze fails
+  assert.equal((await listed(2, 2)).cards[0].frozen, false);
+  await c.loads.sweep();
+  assert.equal((await listed(2, 2)).cards[0].frozen, true);
+  // No card, and somebody else sits there before anyone asks.
+  await c.place(1, c.stranger.address, BigInt(c.now() / 1000 + 60));
+  await c.pass(60);
+  await c.place(1, c.member.address);
+  const gone = await listed(1, 2);
+  assert.deepEqual([!!gone.holder, gone.cards], [true, []]);
+  assert.equal((await listed(1, 3)).holder, null, "sits there now");
+});
+
 test("after the seat is empty, the leaver's cards in other seats are still listed, and an earlier leaver's are not", async () => {
   const old = await c.card();
   const owner = await login(c.owner);
