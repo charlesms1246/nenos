@@ -1,6 +1,6 @@
 // Plays the trial on a running site, as a visitor would, and says how long each step took. For checking a new host.
 //   CHROMIUM=<browser> node dev/visit.ts <address of the site>
-import { chromium } from "playwright-core";
+import { chromium, type Locator } from "playwright-core";
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 const page = await browser.newPage();
@@ -11,12 +11,19 @@ const done = (what: string) => {
   since = Date.now();
 };
 const bar = page.getByRole("region", { name: "Test wallet" });
-const press = (name: string) => page.getByRole("button", { name }).click();
+/** A button is there a moment before its code is. A person is slower than that, this script is not. */
+const click = async (button: Locator) => {
+  await button.waitFor();
+  while (!(await button.evaluate((e) => Object.keys(e).some((key) => key.startsWith("__reactProps"))))) await page.waitForTimeout(50);
+  await button.click();
+};
+const press = (name: string) => click(page.getByRole("button", { name }));
+const go = (name: string) => click(bar.getByRole("button", { name }));
 try {
   await page.goto(process.argv[2]!);
   done("home page");
   await press("Try it with test money");
-  await bar.getByRole("button", { name: "Open Maya's seat" }).click();
+  await go("Open Maya's seat");
   await page.getByRole("link", { name: "Remove Maya Lindqvist" }).click();
   done("company opened");
   await press("Sign and stop their loads");
@@ -27,7 +34,7 @@ try {
   done("Maya's seat emptied");
   await press("Empty 1 seat");
   await press("Keep everyone listed and finish");
-  await bar.getByRole("button", { name: "Open Sam's card as Sam" }).click();
+  await go("Open Sam's card as Sam");
   done("Dario's seat emptied");
   await page.getByLabel("Amount to put on the card").fill("50");
   await press("See the full price");
@@ -36,16 +43,16 @@ try {
   await link.waitFor();
   await bar.getByRole("button", { name: "Open the empty seat as Priya" }).waitFor();
   done(`Sam's $50 arrived: ${await link.getAttribute("href")}`);
-  await bar.getByRole("button", { name: "Open the empty seat as Priya" }).click();
+  await go("Open the empty seat as Priya");
   await press("Place someone");
   await press("Fill in Leo Marchetti");
   await page.getByLabel("confirmed this whole address").check();
   await press("Sign and place");
-  await bar.getByRole("button", { name: "Open Sam's card as Sam" }).click();
+  await go("Open Sam's card as Sam");
   done("Leo placed");
   await page.getByLabel("Amount to put on the card").fill("100");
   await press("See the full price");
-  await bar.getByRole("button", { name: "Open the request as Leo" }).click();
+  await go("Open the request as Leo");
   await page.getByRole("heading", { name: "Approvals" }).waitFor(); // the page before has a price button too
   await press("See the full price");
   await press("Sign and load");
