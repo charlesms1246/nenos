@@ -101,6 +101,10 @@ export class Changes {
     if (change.kind === "moveSeat") {
       const to = await standing(this.#d, org, change.newParent, wallet);
       if (to.path.some((p) => p.seatId === change.seat)) throw new Refused("A seat cannot move below itself.");
+      // The program looks at the new place only. Seats below the limit of levels could never load again.
+      const seats = await this.#d.chain.seats(org);
+      const levels = (id: number): number => 1 + Math.max(0, ...seats.filter((x) => x.seatId !== 0 && x.parent === id).map((x) => levels(x.seatId)));
+      if (to.path.length + levels(change.seat) > MAX_LEVELS) throw new Refused(`The team below this seat would end up more than ${MAX_LEVELS} levels deep.`);
       const now = ids(s).slice(1);
       const place = this.#placeIn(org, to, wallet, (id) => now.includes(id));
       return { org, instruction: await moveSeat({ authority: human, org, seatId: change.seat, newParentPath: ids(to), above: s.owner ? [] : ids(s).slice(1), signerIndex: place }) };

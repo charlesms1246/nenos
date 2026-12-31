@@ -106,11 +106,11 @@ export class Cards {
     return this.removal(org, seat, wallet);
   }
 
-  /** The last person removed from this seat, with all their cards. "frozen: false" on a card means that it still works. */
-  async removal(org: Address, seat: number, wallet: Address) {
+  /** The last person removed from this seat, or the one asked for, with all their cards. "frozen: false" on a card means that it still works. */
+  async removal(org: Address, seat: number, wallet: Address, holderSeq: number | null = null) {
     const s = await standing(this.#d, org, seat, wallet);
     if (!isAbove(s)) throw new Refused(NOT_YOURS, 403);
-    const leaver = this.#store.lastLeaver(org, seat);
+    const leaver = this.#store.leaver(org, seat, holderSeq);
     if (!leaver) return { holder: null, holderSeq: null, cards: [] };
     const cards = [];
     for (const row of this.#store.cards({ org, holder: leaver.holder })) {

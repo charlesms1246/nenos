@@ -10,7 +10,8 @@
   "scripts": {
     "generate": "anchor idl build -o idl.json && node generate.ts",
     "check": "tsc",
-    "kt1": "node kt1.ts"
+    "kt1": "node kt1.ts",
+    "test": "node --test rpc.test.ts"
   },
   "dependencies": {
     "@solana/kit": "^8.6.0"

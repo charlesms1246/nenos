@@ -181,13 +181,13 @@ export function createService(d: {
         }
         return { owed };
       }
-      if (path[2] === "seats" && path.length === 5) {
+      if (path[2] === "seats" && (path.length === 5 || (path.length === 6 && path[4] === "removal" && req.method === "GET"))) {
         const seat = seatId(path[3]);
         const what = `${req.method} ${path[4]}`;
         if (what === "GET card") return cards.view(org, seat, me);
         if (what === "POST freeze") return cards.setFrozen(org, seat, me, true);
         if (what === "POST unfreeze") return cards.setFrozen(org, seat, me, false);
-        if (what === "GET removal") return cards.removal(org, seat, me);
+        if (what === "GET removal") return cards.removal(org, seat, me, path[5] === undefined ? null : seatId(path[5]));
         const purpose = (a: Action) => `${a} ${org} ${seat}`;
         if (what === "POST confirm") {
           const a = action(body.action);

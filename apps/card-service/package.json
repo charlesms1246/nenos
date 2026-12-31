@@ -5,7 +5,8 @@
   "exports": {
     "./chain": "./src/chain.ts",
     "./vibed": "./src/vibed.ts",
-    "./test-money": "./dev/test-money.ts"
+    "./test-money": "./dev/test-money.ts",
+    "./new-key": "./dev/new-key.ts"
   },
   "engines": {
     "node": ">=22.18"
@@ -16,7 +17,8 @@
     "check": "tsc",
     "local": "node dev/local.ts",
     "test:live": "node --test 'dev/*.test.ts'",
-    "incident": "node --env-file=.env.local src/incident.ts"
+    "incident": "node --env-file=.env.local src/incident.ts",
+    "devnet": "node dev/devnet.ts ../../keys/local-wallet.json ../../keys/devnet-service.json"
   },
   "dependencies": {
     "@nenos/client": "workspace:*",

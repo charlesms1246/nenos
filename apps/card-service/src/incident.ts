@@ -5,11 +5,11 @@ import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
-  address, appendTransactionMessageInstructions, assertIsSendableTransaction, compileTransaction, createKeyPairSignerFromBytes, createSolanaRpc,
+  address, appendTransactionMessageInstructions, assertIsSendableTransaction, compileTransaction, createKeyPairSignerFromBytes,
   createTransactionMessage, getBase64EncodedWireTransaction, getSignatureFromTransaction, partiallySignTransaction,
   setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash,
 } from "@solana/kit";
-import { fetchConfig, findConfigPda } from "@nenos/client";
+import { connect, fetchConfig, findConfigPda } from "@nenos/client";
 import { getSetSignerInstructionAsync } from "@nenos/client/owner";
 import { rpcChain } from "./chain.ts";
 import { fromBase } from "./money.ts";
@@ -63,7 +63,7 @@ const env = (name: string) => {
 };
 
 async function setSigner() {
-  const rpc = createSolanaRpc(env("SOLANA_RPC_URL"));
+  const rpc = connect(env("SOLANA_RPC_URL"));
   const next = address(option("new"));
   const admin = await createKeyPairSignerFromBytes(new Uint8Array(JSON.parse(readFileSync(option("admin"), "utf8"))));
   const [at] = await findConfigPda();
@@ -94,7 +94,7 @@ async function report() {
   const since = Date.parse(option("since"));
   if (Number.isNaN(since)) throw new Error("--since is not a time");
   const store = new Store(env("DATABASE_FILE"));
-  const chain = rpcChain(createSolanaRpc(env("SOLANA_RPC_URL")), address(env("USDC_MINT")));
+  const chain = rpcChain(connect(env("SOLANA_RPC_URL")), address(env("USDC_MINT")));
   // The chain is the truth: a thief's loads are not in our database.
   const loads = (await chain.records()).filter((r) => Number(r.createdAt) * 1000 >= since);
   const owed = store.owed();

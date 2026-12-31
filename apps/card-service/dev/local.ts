@@ -19,6 +19,7 @@ import {
 import { NENOS_PROGRAM_ADDRESS } from "@nenos/client";
 import { getInitConfigInstructionAsync } from "@nenos/client/owner";
 import { startFakeVibed } from "../../../tests/fake-vibed/server.mjs";
+import { newKey } from "./new-key.ts";
 import { giveMoney, TOKEN } from "./test-money.ts";
 
 const LOADER = address("BPFLoaderUpgradeab1e11111111111111111111111");
@@ -48,12 +49,10 @@ export async function startLocal({ quiet = false, shift = 0, fast = false } = {}
   };
   try {
     const keyFile = async (name: string) => {
-      const pair = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
-      const seed = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey)).slice(-32);
-      const bytes = new Uint8Array([...seed, ...new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey))]);
+      const bytes = await newKey();
       const file = join(dir, name);
-      writeFileSync(file, JSON.stringify([...bytes]), { mode: 0o600 });
-      return { file, signer: await createKeyPairSignerFromBytes(bytes) };
+      writeFileSync(file, JSON.stringify(bytes), { mode: 0o600 });
+      return { file, signer: await createKeyPairSignerFromBytes(new Uint8Array(bytes)) };
     };
     // The bank deploys the program and makes test money.
     const [bank, service] = [(await keyFile("bank.json")).signer, await keyFile("service.json")];

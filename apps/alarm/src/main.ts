@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { address, createSolanaRpc, fetchEncodedAccount, getAddressDecoder, getAddressEncoder, getProgramDerivedAddress } from "@solana/kit";
-import { fetchConfig, findConfigPda, NENOS_PROGRAM_ADDRESS } from "@nenos/client";
+import { address, fetchEncodedAccount, getAddressDecoder, getAddressEncoder, getProgramDerivedAddress } from "@solana/kit";
+import { connect, fetchConfig, findConfigPda, NENOS_PROGRAM_ADDRESS } from "@nenos/client";
 import { rpcChain } from "@nenos/card-service/chain";
 import { Alarm } from "./alarm.ts";
 
@@ -15,7 +15,7 @@ function env(name: string): string {
   if (!value) throw new Error(`${name} is not set`);
   return value;
 }
-const rpc = createSolanaRpc(env("SOLANA_RPC_URL"));
+const rpc = connect(env("SOLANA_RPC_URL"));
 const chain = rpcChain(rpc, address(env("USDC_MINT")));
 const [relay, token] = [env("RELAY_URL"), env("RELAY_TOKEN")];
 const log = (text: string) => console.log(`${new Date().toISOString()} ${text}`);

@@ -15,3 +15,4 @@ export {
 // For reading who placed someone. These decode, they do not build.
 export { getSetHolderInstructionDataDecoder, SET_HOLDER_DISCRIMINATOR } from "./generated/instructions/setHolder.ts";
 export * from "./seats.ts";
+export { connect } from "./rpc.ts";

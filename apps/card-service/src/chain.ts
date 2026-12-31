@@ -7,7 +7,7 @@ import {
   type TransactionPartialSigner,
 } from "@solana/kit";
 import {
-  decodeLoadRecord, fetchMaybeOrg, fetchSeatPath, findLoadRecordPda, findUsdcAccount, getCloseLoadInstructionAsync, getLoadRecordDecoder, load,
+  decodeLoadRecord, fetchAllSeat, fetchMaybeOrg, fetchOrg, fetchSeatPath, findLoadRecordPda, findSeatPda, findUsdcAccount, getCloseLoadInstructionAsync, getLoadRecordDecoder, load,
   LOAD_RECORD_DISCRIMINATOR, NENOS_PROGRAM_ADDRESS, returnLoad,
   type LoadRecord, type Org, type Seat,
 } from "@nenos/client";
@@ -22,6 +22,7 @@ export interface Lifetime { blockhash: Blockhash; lastValidBlockHeight: bigint }
 export interface Chain {
   org(org: Address): Promise<Org | null>;
   seatPath(org: Address, seat: number): Promise<Seat[]>;
+  seats(org: Address): Promise<Seat[]>;
   record(payAddress: Address): Promise<LoadRecord | null>;
   /** Every load record that is still open, for all organisations. */
   records(): Promise<LoadRecord[]>;
@@ -44,6 +45,13 @@ export function rpcChain(rpc: Rpc<SolanaRpcApi>, mint: Address): Chain {
       return account.exists ? account.data : null;
     },
     seatPath: (org, seat) => fetchSeatPath(rpc, org, seat),
+    async seats(at) {
+      const { data } = await fetchOrg(rpc, at, { commitment });
+      const all = await Promise.all(Array.from({ length: data.nextSeat }, (_, id) => findSeatPda(at, id)));
+      const pages: Address[][] = [];
+      while (all.length) pages.push(all.splice(0, 100));
+      return (await Promise.all(pages.map((p) => fetchAllSeat(rpc, p, { commitment })))).flat().map((s) => s.data);
+    },
     async record(payAddress) {
       const account = await recordAt(payAddress);
       return account.exists ? decodeLoadRecord(account).data : null;

@@ -224,7 +224,10 @@ test("after the seat is empty, the leaver's cards in other seats are still liste
   const r = await call(owner, "GET", `/orgs/${c.org}/seats/2/removal`);
   assert.equal(r.holder, c.stranger.address);
   assert.deepEqual(r.cards.map((x: any) => [x.id, x.frozen]), [[other, true]]);
-  assert.notEqual(old, other);
+  const first = await call(owner, "GET", `/orgs/${c.org}/seats/2/removal/1`);
+  assert.deepEqual([first.holder, first.cards.map((x: any) => x.id)], [c.member.address, [old]]);
+  assert.equal((await call(owner, "GET", `/orgs/${c.org}/seats/2/removal/9`)).holder, null);
+  assert.equal((await call(owner, "GET", `/orgs/${c.org}/seats/2/removal/x`)).status, 400);
 });
 
 test("an unfreeze that takes effect late does not leave a leaver's card working", async () => {
@@ -235,4 +238,18 @@ test("an unfreeze that takes effect late does not leave a leaver's card working"
   await c.loads.sweep();
   await c.loads.sweep();
   assert.equal((await c.vibed.card(card)).frozen, true);
+});
+
+test("a team cannot be moved so deep that its loads would fail", async () => {
+  const owner = await login(c.owner);
+  const org = c.org;
+  const terms = { limit: "100", signMax: "100", canManage: true };
+  // Seats 3 to 7 hang below each other under seat 0, so seat 7 is on level 6.
+  for (const parent of [0, 3, 4, 5, 6]) assert.ok((await change(c.owner, owner, { kind: "createSeat", org, parent, ...terms })).signature);
+  const move = (seat: number, newParent: number) => call(owner, "POST", "/changes", { kind: "moveSeat", org, seat, newParent });
+  assert.equal((await move(1, 7)).status, 200); // seats 1 and 2 would be on levels 7 and 8
+  assert.ok((await change(c.owner, owner, { kind: "createSeat", org, parent: 7, ...terms })).signature);
+  const r = await move(1, 8);
+  assert.equal(r.status, 409);
+  assert.match(r.error, /levels deep/);
 });

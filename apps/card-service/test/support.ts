@@ -96,6 +96,9 @@ export async function company() {
       while (path.at(-1)!.seatId !== 0) path.push(await seat(path.at(-1)!.parent, of));
       return path;
     },
+    async seats(of) {
+      return Promise.all(Array.from({ length: (await chain.org(of))!.nextSeat }, (_, id) => seat(id, of)));
+    },
     record,
     async records() {
       const seen = await Promise.all(store.requestsIn("quoted", "sent", "landed", "switching", "completed", "owed", "returned", "dropped").map((r) => record(r.payAddress as Address)));

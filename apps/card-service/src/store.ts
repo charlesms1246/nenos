@@ -212,9 +212,9 @@ export class Store {
     });
   }
 
-  /** The last person who was taken out of this seat, or is being taken out. */
-  lastLeaver(org: string, seat: number): { holder: string; holderSeq: number } | null {
-    const r = this.#db.prepare("select holder, holder_seq from removal where org = ? and seat = ? order by holder_seq desc limit 1").get(org, seat);
+  /** Someone who was taken out of this seat, or is being taken out. The last one, unless asked for another. */
+  leaver(org: string, seat: number, holderSeq: number | null): { holder: string; holderSeq: number } | null {
+    const r = this.#db.prepare("select holder, holder_seq from removal where org = ? and seat = ? and holder_seq = coalesce(?, holder_seq) order by holder_seq desc limit 1").get(org, seat, holderSeq);
     return r ? { holder: r.holder as string, holderSeq: r.holder_seq as number } : null;
   }
 
