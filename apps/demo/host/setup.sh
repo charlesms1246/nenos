@@ -61,7 +61,7 @@ WorkingDirectory=/opt/nenos
 EnvironmentFile=/etc/nenos/env
 Environment=PATH=/opt/node/bin:/usr/bin:/bin DATA=/var/lib/nenos PORT=3000 HOST=127.0.0.1 TRUSTED_PROXIES=1
 Environment=SOLANA_RPC_URL=https://api.devnet.solana.com USDC_MINT=AE4KE6UtQam7D9Z82vqsa2b5cCY83DcBtGsqkLiuhVRe
-Environment=WORLDS_PER_DAY=15 WORLDS_READY=2
+Environment=WORLDS_PER_DAY=35 WORLDS_READY=2
 ExecStart=/opt/node/bin/node apps/demo/src/all.ts
 Restart=always
 RestartSec=10
