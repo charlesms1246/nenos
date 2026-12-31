@@ -3,7 +3,8 @@
 import AppKit
 import WebKit
 
-final class Window: NSWindow { override var canBecomeKey: Bool { true } }
+/// Says that it is in front, because macOS drops clicks on a window that is not, and we do not take the focus from the person at this Mac.
+final class Window: NSWindow { override var canBecomeKey: Bool { true }; override var isKeyWindow: Bool { true }; override var isMainWindow: Bool { true } }
 final class Local: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
   var said: [String] = []
   func webView(_: WKWebView, didReceive c: URLAuthenticationChallenge, completionHandler done: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
@@ -25,13 +26,18 @@ settings.userContentController.addUserScript(WKUserScript(source: """
 let size = NSSize(width: 390, height: 664) // what Safari leaves of an iPhone screen
 let window = Window(contentRect: NSRect(origin: NSPoint(x: -3000, y: 0), size: size), styleMask: .borderless, backing: .buffered, defer: false)
 let view = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: settings)
+// macOS may call a window outside the screen hidden, and WebKit gives no clicks to a hidden page.
+let ignoreCover = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
+if view.responds(to: ignoreCover) { unsafeBitCast(view.method(for: ignoreCover), to: (@convention(c) (NSObject, Selector, Bool) -> Void).self)(view, ignoreCover, false) }
 view.navigationDelegate = local
 window.contentView = view
 window.makeKeyAndOrderFront(nil)
 window.makeFirstResponder(view)
 
+/// Straight to the page: macOS may hold back what is sent to a window outside the screen.
 @MainActor func mouse(_ type: NSEvent.EventType, _ at: NSPoint) {
-  window.sendEvent(NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+  let event = NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+  type == .leftMouseDown ? view.mouseDown(with: event) : view.mouseUp(with: event)
 }
 @MainActor func run(_ c: [String: Any]) async throws -> Any {
   switch c["do"] as! String {
