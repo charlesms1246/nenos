@@ -6,7 +6,7 @@ A company puts USDC in one account on Solana. Budgets branch out from it as a tr
 
 The budget belongs to the seat, not to the person in it. Remove a manager and their team keeps loading. Their replacement takes the same seat, with the same limit and what was already loaded this month.
 
-**[Try it with test money](https://130-211-230-208.sslip.io)**: no wallet and no sign-up. You get a made-up company and play everyone in it. In this public demo, a stand-in takes the place of Vibed.
+**[Try it with test money](https://nenos.charlesms.dev)**: no wallet and no sign-up. You get a made-up company and play everyone in it. In this public demo, a stand-in takes the place of Vibed.
 
 > **Test money only.** The program runs on devnet and has not been audited. Do not put real money in it.
 
