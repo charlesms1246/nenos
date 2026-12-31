@@ -2,6 +2,7 @@
 // Only the website can be reached from outside. If one part stops, all stop, and the host starts everything again.
 //   SOLANA_RPC_URL, USDC_MINT      devnet
 //   SIGNER_KEY, DEMO_KEY           the contents of the two key files
+//   SITE_ADDRESS                   where visitors open the site, such as https://demo.example.org. Shown in what they sign
 //   VIBED_API_KEY, VIBED_BASE_URL  a test key. Left out: the stand-in
 //   TRUSTED_PROXIES                how many proxies stand in front of the website. 1 on most hosts. Needed to tell visitors apart
 //   DATA                           a folder that is kept. PORT: where the website listens
@@ -80,7 +81,7 @@ try {
     await fetch(`http://127.0.0.1:${at.vibed}/__control/settings`, { method: "POST", body: JSON.stringify({ activation_ms: 2000 }) });
   }
   await start("card service", [file("apps/card-service/src/main.ts")], {
-    ...chain, ...vibed, SIGNER_KEY_FILE: keyFile("SIGNER_KEY"), DATABASE_FILE: join(data, "cards.db"), SITE_NAME: "Nenos (test money)", PORT: `${at.cards}`,
+    ...chain, ...vibed, SIGNER_KEY_FILE: keyFile("SIGNER_KEY"), DATABASE_FILE: join(data, "cards.db"), SITE_NAME: "Nenos (test money)", SITE_ADDRESS: need("SITE_ADDRESS"), PORT: `${at.cards}`,
     VIBED_WEBHOOK_SECRET: process.env.VIBED_WEBHOOK_SECRET || randomBytes(32).toString("hex"), PARTNER_FEE_BPS: process.env.PARTNER_FEE_BPS ?? "100",
     FULL_SWEEP_SECONDS: process.env.FULL_SWEEP_SECONDS ?? "15",
   }, `${cards}/session`);

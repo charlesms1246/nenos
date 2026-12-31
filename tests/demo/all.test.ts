@@ -18,7 +18,7 @@ after(async () => { await local?.stop(); if (dir) rmSync(dir, { recursive: true,
 function start() {
   const child = spawn(process.execPath, [new URL("../../apps/demo/src/all.ts", import.meta.url).pathname], {
     env: {
-      PATH: process.env.PATH!, TMPDIR: dir, DATA: join(dir, "data"), INNER_PORTS: "6400", PORT: "6490", HOST: "127.0.0.1", SOLANA_RPC_URL: local.rpc, USDC_MINT: local.mint,
+      PATH: process.env.PATH!, TMPDIR: dir, DATA: join(dir, "data"), INNER_PORTS: "6400", PORT: "6490", HOST: "127.0.0.1", SITE_ADDRESS: "http://localhost:6490", SOLANA_RPC_URL: local.rpc, USDC_MINT: local.mint,
       SIGNER_KEY: readFileSync(local.settings.SIGNER_KEY_FILE!, "utf8"), DEMO_KEY: readFileSync(local.adminKey, "utf8"), WORLDS_PER_DAY: "1", WORLDS_READY: "1",
     },
   });

@@ -15,7 +15,7 @@ import { getViewer } from "../../../lib/viewer.ts";
 export const metadata: Metadata = { title: "My card" };
 
 const STATES: Record<LoadState, string> = {
-  quoted: "not signed", sent: "sending", landed: "on its way", switching: "card is switching on", completed: "on the card",
+  quoted: "not taken by Solana. Nothing was paid, and you can ask again", sent: "sending", landed: "on its way", switching: "card is switching on", completed: "on the card",
   owed: "failed, being returned to the vault", returned: "failed, returned to the vault. You can load again", dropped: "not made",
 };
 /** Set when the site runs on a public test cluster. A local node has no page on the explorer. */
@@ -39,7 +39,7 @@ export default async function MyCard({ params, searchParams }: { params: Promise
   const view = await getCard(org, seat.id).catch(() => null);
   const card = view?.card ?? null;
   const rows = await Promise.all(getRequests(org, seat.id, seat.holderSeq).map(async (r) => ({ ...r, load: await getLoad(r.id).catch(() => null) })));
-  const shown = rows.filter((r) => r.needs_approval || (r.load && r.load.state !== "quoted" && r.load.state !== "dropped"));
+  const shown = rows.filter((r) => r.needs_approval || (r.load && r.load.state !== "dropped" && (r.load.state !== "quoted" || r.load.signature))); // a quote without one was never signed
   const limits = limitsOf(company, seat);
 
   return (
@@ -85,7 +85,7 @@ export default async function MyCard({ params, searchParams }: { params: Promise
               <h2>Your loads</h2>
               <ul className="below">
                 {shown.map((r) => (
-                  <li key={r.id}><span>{stateOf(company, r)}{r.load?.signature && CLUSTER && <a className="proof" href={`https://explorer.solana.com/tx/${r.load.signature}?cluster=${CLUSTER}`} target="_blank" rel="noreferrer">See it on Solana</a>}</span><span className="num">{dollars(toUnits(r.on_card) ?? 0n)}</span></li>
+                  <li key={r.id}><span>{stateOf(company, r)}{r.load?.signature && r.load.state !== "quoted" && CLUSTER && <a className="proof" href={`https://explorer.solana.com/tx/${r.load.signature}?cluster=${CLUSTER}`} target="_blank" rel="noreferrer">See it on Solana</a>}</span><span className="num">{dollars(toUnits(r.on_card) ?? 0n)}</span></li>
                 ))}
               </ul>
             </section>

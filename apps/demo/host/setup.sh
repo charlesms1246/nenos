@@ -1,6 +1,7 @@
 #!/bin/bash
 # Turns an empty Debian server into the public demo. Runs on the server as root, and can be run again for a new version.
 #   setup.sh <site name>...   expects app.tgz next to it, and SIGNER_KEY and DEMO_KEY the first time. Test money only.
+# What visitors sign names the first site name.
 # The two keys are read by the user that also runs the website. Never use keys here that hold anything of value.
 set -euo pipefail
 umask 022
@@ -68,7 +69,7 @@ User=nenos
 WorkingDirectory=/opt/nenos
 EnvironmentFile=/etc/nenos/env
 EnvironmentFile=-/etc/nenos/rpc
-Environment=PATH=/opt/node/bin:/usr/bin:/bin DATA=/var/lib/nenos PORT=3000 HOST=127.0.0.1 TRUSTED_PROXIES=1
+Environment=PATH=/opt/node/bin:/usr/bin:/bin DATA=/var/lib/nenos PORT=3000 HOST=127.0.0.1 TRUSTED_PROXIES=1 SITE_ADDRESS=https://$SITE
 Environment=SOLANA_RPC_URL=https://api.devnet.solana.com USDC_MINT=AE4KE6UtQam7D9Z82vqsa2b5cCY83DcBtGsqkLiuhVRe
 Environment=WORLDS_PER_DAY=60 WORLDS_READY=3 FULL_SWEEP_SECONDS=60
 ExecStart=/opt/node/bin/node apps/demo/src/all.ts

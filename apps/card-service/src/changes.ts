@@ -1,9 +1,9 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { createNoopSigner, type Address, type Instruction, type TransactionPartialSigner } from "@solana/kit";
-import { createSeat, findOrgPda, getCreateOrgInstructionAsync, moveSeat, setHolder, setTerms } from "@nenos/client";
+import { createSeat, findOrgPda, getCreateOrgInstructionAsync, MAX_LEVELS, moveSeat, setHolder, setTerms } from "@nenos/client";
 import { EMPTY, isAbove, manages, standing, type Standing } from "./access.ts";
 import { buildTx, coSign, isUnsure, type Chain } from "./chain.ts";
-import { Expiring, MAX_LEVELS, Quota, Refused } from "./limits.ts";
+import { Expiring, Quota, Refused } from "./limits.ts";
 import type { Store } from "./store.ts";
 
 const DAY = 24 * 60 * 60_000;

@@ -120,7 +120,7 @@ export function createService(d: {
       const event = readWebhook(raw, req.headers["x-vibed-signature"] as string | undefined, d.webhookSecret);
       if (!event) throw new Refused("Bad signature.", 401);
       // The event only tells us that now is a good moment to look.
-      void loads.sweep();
+      void loads.sweep(true);
       return {};
     }
 

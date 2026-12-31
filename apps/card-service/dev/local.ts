@@ -110,7 +110,7 @@ export async function startLocal({ quiet = false, shift = 0, fast = false } = {}
 
     const settings: Record<string, string> = {
       PATH: process.env.PATH!, VIBED_BASE_URL: fake.url, VIBED_API_KEY: "vbd_test_local", VIBED_WEBHOOK_SECRET: "whsec_fake", PARTNER_FEE_BPS: "100",
-      SOLANA_RPC_URL: url, USDC_MINT: mint, SIGNER_KEY_FILE: service.file, DATABASE_FILE: join(dir, "cards.db"), SITE_NAME: "Nenos (test money)", PORT: `${SERVICE_PORT}`,
+      SOLANA_RPC_URL: url, USDC_MINT: mint, SIGNER_KEY_FILE: service.file, DATABASE_FILE: join(dir, "cards.db"), SITE_NAME: "Nenos (test money)", SITE_ADDRESS: "http://localhost:3000", PORT: `${SERVICE_PORT}`,
     };
     const api = `http://127.0.0.1:${SERVICE_PORT}`;
     let log = "";

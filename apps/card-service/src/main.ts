@@ -6,6 +6,7 @@ import { Cards } from "./cards.ts";
 import { rpcChain } from "./chain.ts";
 import { Changes } from "./changes.ts";
 import { Loads } from "./loads.ts";
+import { createPager } from "./pager.ts";
 import { createService } from "./server.ts";
 import { Store } from "./store.ts";
 import { Vibed } from "./vibed.ts";
@@ -21,14 +22,7 @@ function env(name: string): string {
 }
 const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`);
 
-// The sweep repeats a problem until it is solved. Once an hour is enough to read it.
-const paged = new Map<string, number>();
-function page(what: string, id: string) {
-  const text = `ATTENTION ${id}: ${what}`;
-  if (Date.now() - (paged.get(text) ?? 0) < 3_600_000) return;
-  paged.set(text, Date.now());
-  log(text);
-}
+const page = createPager(process.env.PAGER_URL, "ATTENTION", log);
 
 const key = env("VIBED_API_KEY");
 const rpc = connect(env("SOLANA_RPC_URL"));
@@ -46,10 +40,10 @@ const chain = rpcChain(rpc, mint);
 const vibed = new Vibed(env("VIBED_BASE_URL"), key);
 const loads = new Loads({
   store, vibed, chain, signer, mint, partnerFeeBps: Number(env("PARTNER_FEE_BPS")), sandbox: true,
-  page,
+  page: (what, id) => page(`${id}: ${what}`),
 });
 const service = createService({
-  access: new Access(env("SITE_NAME")), loads, cards: new Cards({ store, vibed, chain, loads }),
+  access: new Access(env("SITE_NAME"), env("SITE_ADDRESS")), loads, cards: new Cards({ store, vibed, chain, loads }),
   changes: new Changes({ store, chain, signer, mint }), store, chain, webhookSecret: env("VIBED_WEBHOOK_SECRET"), log,
 });
 

@@ -26,7 +26,10 @@ import {
 } from "./generated/instructions/index.ts";
 import { NENOS_PROGRAM_ADDRESS } from "./generated/programs/index.ts";
 
-const MAX_DEPTH = 8;
+/** The program checks no longer path than this, from a seat up to seat 0. */
+export const MAX_LEVELS = 8;
+/** The month as the program counts it, in UTC. A seat's `spent` counts only for this one. */
+export const monthOf = (ms = Date.now()) => { const d = new Date(ms); return d.getUTCFullYear() * 12 + d.getUTCMonth() + 1; };
 const TOKEN_PROGRAM = address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 const ATA_PROGRAM = address("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 
@@ -62,7 +65,7 @@ export async function fetchSeatPath(
 ): Promise<Seat[]> {
   const seats: Seat[] = [];
   for (let id = seatId; ; id = seats[seats.length - 1].parent) {
-    if (seats.length === MAX_DEPTH) throw new TooDeep(`Seat ${seatId} is deeper than ${MAX_DEPTH} levels`);
+    if (seats.length === MAX_LEVELS) throw new TooDeep(`Seat ${seatId} is deeper than ${MAX_LEVELS} levels`);
     seats.push((await fetchSeat(rpc, await findSeatPda(org, id), config)).data);
     if (id === 0) return seats;
   }

@@ -34,7 +34,7 @@ beforeEach(async () => {
       return typeof v === "function" ? v.bind(target) : v;
     },
   });
-  access = new Access("Nenos", now);
+  access = new Access("Nenos", "https://nenos.example", now);
   const server = createService({
     access, loads, cards: new Cards({ store, vibed, chain, loads }), changes: new Changes({ store, chain, signer, mint, now }),
     store, chain, webhookSecret: "hook", log: (l) => log.push(l),

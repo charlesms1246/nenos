@@ -1,7 +1,7 @@
 import { isOffCurveAddress, type Address, type TransactionPartialSigner } from "@solana/kit";
-import type { Seat } from "@nenos/client";
+import { MAX_LEVELS, monthOf, type Seat } from "@nenos/client";
 import { buildClose, buildLoad, buildReturn, coSign, type Chain, STALE } from "./chain.ts";
-import { Quota, Refused, MAX_LEVELS } from "./limits.ts";
+import { Quota, Refused } from "./limits.ts";
 import { fromBase } from "./money.ts";
 import type { LoadRequest, Store, CardRow } from "./store.ts";
 import { checkPayment, partnerFee, quote, VibedError, type CardType, type Quote, type Vibed } from "./vibed.ts";
@@ -45,8 +45,6 @@ export interface Deps {
   page: (what: string, id: string) => void;
 }
 
-const monthOf = (ms: number) => { const d = new Date(ms); return d.getUTCFullYear() * 12 + d.getUTCMonth() + 1; };
-
 /** The place in the path from which this wallet may sign for the amount, or -1. */
 function signerPlace(path: Seat[], human: Address, total: bigint): number {
   return path.findIndex((s, i) =>
@@ -57,6 +55,8 @@ export class Loads {
   #d: Deps;
   #now: () => number;
   #sweeping = false;
+  /** A full sweep was asked for during another one. The next one makes up for it. */
+  #fullDue = false;
   #busy = new Map<string, Promise<unknown>>();
   /** Leavers' cards to look at once more, and when. */
   #again = new Map<string, number>();
@@ -199,8 +199,11 @@ export class Loads {
    * A quick sweep looks only at recent requests, where someone is probably waiting.
    */
   async sweep(quick = false): Promise<void> {
+    this.#fullDue ||= !quick;
     if (this.#sweeping) return;
     this.#sweeping = true;
+    quick = !this.#fullDue;
+    this.#fullDue = false;
     try {
       for (const r of this.#d.store.requestsIn("quoted", "sent", "landed", "switching", "owed", "completed", "returned")) {
         if (quick && this.#now() - r.createdAt > 5 * MINUTE) continue;
@@ -325,7 +328,7 @@ export class Loads {
       case "sent": {
         const outcome = await chain.outcome(payAddress, r.lastValidHeight!);
         if (outcome === "landed") store.move(r.id, "sent", "landed");
-        else if (outcome === "dead") store.move(r.id, "sent", "quoted", { signature: null });
+        else if (outcome === "dead") store.move(r.id, "sent", "quoted"); // keeps its signature, which tells it from one that was never signed
         else await chain.send(r.tx!).catch(() => {}); // refused when the node already has it. The outcome is what counts
         return;
       }

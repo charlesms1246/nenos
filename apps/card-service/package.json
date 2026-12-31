@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./chain": "./src/chain.ts",
+    "./pager": "./src/pager.ts",
     "./vibed": "./src/vibed.ts",
     "./test-money": "./dev/test-money.ts",
     "./new-key": "./src/new-key.ts"

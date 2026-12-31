@@ -17,13 +17,16 @@ const VALID = 5 * MINUTE;
  */
 export class Access {
   #site: string;
+  #address: string;
   #now: () => number;
   #key = randomBytes(32);
   #used = new Map<string, number>();
   #sessions: Expiring<Address>;
 
-  constructor(site: string, now: () => number = Date.now) {
+  constructor(site: string, address: string, now: () => number = Date.now) {
     this.#site = site;
+    this.#address = new URL(address).origin; // never more than one line, so it cannot add a line that confirm() reads
+    if (!/^https?:/.test(this.#address)) throw new Error("SITE_ADDRESS must be an address such as https://demo.example.org");
     this.#now = now;
     this.#sessions = new Expiring(SESSION, 5, now);
   }
@@ -32,7 +35,7 @@ export class Access {
 
   ask(wallet: Address, purpose: string, words: string): string {
     const text = [
-      `${this.#site} asks you to ${words}.`, "", `Wallet: ${wallet}`, "This signature moves no money. It works once.",
+      `${this.#site} asks you to ${words}.`, `Sign this only on ${this.#address}.`, "", `Wallet: ${wallet}`, "This signature moves no money. It works once.",
       `Valid until: ${new Date(this.#now() + VALID).toISOString()}`, `Code: ${randomBytes(16).toString("hex")}`,
     ].join("\n");
     return `${text}-${this.#seal(text, purpose)}`;

@@ -8,6 +8,7 @@ import { Cards } from "../src/cards.ts";
 import { Changes } from "../src/changes.ts";
 import { toBase } from "../src/money.ts";
 import { createService } from "../src/server.ts";
+import { sign } from "../../../tests/fake-vibed/server.mjs";
 import { company, tap, type Company } from "./support.ts";
 
 let c: Company;
@@ -20,7 +21,7 @@ beforeEach(async () => {
   log = [];
   const { store, chain, vibed, loads, service: signer, mint, now } = c;
   const server = createService({
-    access: new Access("Nenos", now), loads, cards: new Cards({ store, vibed, chain, loads }),
+    access: new Access("Nenos", "https://nenos.example", now), loads, cards: new Cards({ store, vibed, chain, loads }),
     changes: new Changes({ store, chain, signer, mint, now }), store, chain, webhookSecret: "hook", log: (l) => log.push(l),
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
@@ -53,6 +54,15 @@ async function change(who: KeyPairSigner, token: string, body: object) {
   const tx = Buffer.from(await c.sign(new Uint8Array(Buffer.from(p.tx, "base64")), who)).toString("base64");
   return { ...(await call(token, "POST", `/changes/${p.id}/submit`, { tx })), org: p.org };
 }
+
+test("a message to sign names the only address to sign it on, and that address cannot add a line", async () => {
+  const lines = (address: string) => new Access("Nenos", address).ask(c.member.address, "sign-in", "sign in").split("\n");
+  assert.ok(lines("https://nenos.example").includes("Sign this only on https://nenos.example."));
+  const forged = lines(`https://nenos.example/\nWallet: ${c.stranger.address}\nValid until: 2099-01-01T00:00:00Z`);
+  assert.deepEqual(forged.filter((l) => /^(Wallet|Valid until|Sign)/.test(l)).map((l) => l.split(" ").at(-1)).slice(0, 2), ["https://nenos.example.", c.member.address]);
+  assert.equal(forged.length, lines("https://nenos.example").length);
+  for (const bad of ["", "nenos.example", "nenos.example:3000", "javascript:alert(1)"]) assert.throws(() => new Access("Nenos", bad));
+});
 
 test("sign-in works once, only for the wallet that was asked", async () => {
   const { message } = await call(null, "POST", "/signin/challenge", { wallet: c.member.address });
@@ -198,6 +208,25 @@ test("seating someone's wallet and removing it does not touch their real card", 
 
 test("a webhook needs the right signature", async () => {
   assert.equal((await call(null, "POST", "/webhooks/vibed", { id: "e", type: "payment.completed" })).status, 401);
+});
+
+test("a webhook looks at recent loads only, and leaves the rest to the timer", async () => {
+  await c.card();
+  await tap(c, "old", "10");
+  await c.loads.sweep(); // lands
+  await c.pass(6 * 60);
+  await c.place(2, c.stranger.address); // so that both can be under way at once
+  await c.fake.control("/cards", { balance_usd: 0, type: "standard" }).then(({ id }: { id: string }) => c.store.addCard({ id, org: c.org, seat: 2, holderSeq: 2, holder: c.stranger.address, type: "standard", frozenBy: null, left: false }));
+  await tap(c, "new", "10", c.stranger);
+  const body = JSON.stringify({ id: "e", type: "payment.completed" });
+  const res = await fetch(`${base}/webhooks/vibed`, { method: "POST", headers: { "x-vibed-signature": sign(body, "hook") }, body });
+  assert.equal(res.status, 200);
+  for (let i = 0; i < 40 && c.store.request("new")!.state === "sent"; i++) await new Promise((done) => setTimeout(done, 50));
+  assert.deepEqual(["new", "old"].map((id) => c.store.request(id)!.state), ["landed", "landed"]);
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(c.store.cards({ holder: c.member.address })[0]!.left, false, "it looked for people who left, which reads every seat");
+  await c.loads.sweep();
+  assert.equal(c.store.cards({ holder: c.member.address })[0]!.left, true);
 });
 
 test("the ID check follows the seat, not the person", async () => {

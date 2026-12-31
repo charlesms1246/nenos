@@ -3,8 +3,6 @@ import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import type { World } from "./world.ts";
 
-/** Making a company takes most of what the public Solana node allows. A visitor who just got one needs that more. */
-const QUIET = 180_000;
 const DAY = 86_400_000;
 const monthOf = (t: number) => new Date(t).toISOString().slice(0, 7);
 
@@ -14,7 +12,6 @@ export class Pool {
   #make: () => Promise<World>;
   #ready: number;
   #perDay: number;
-  #quietUntil = 0;
   #now: () => number;
   #filling: Promise<void> | null = null;
   #failures = 0;
@@ -38,7 +35,7 @@ export class Pool {
   /** Makes companies until enough are waiting. One at a time, and never two of these at once. */
   fill(): Promise<void> {
     return (this.#filling ??= (async () => {
-      if (this.#now() < this.#notBefore || (this.#now() < this.#quietUntil && this.#count() > 0)) return;
+      if (this.#now() < this.#notBefore) return;
       // Limits start over each month, so one from last month would show nothing loaded.
       for (const w of this.#db.prepare("select org, made_at from world").all()) {
         if (monthOf(w.made_at as number) !== monthOf(this.#now())) this.#db.prepare("delete from world where org = ?").run(w.org!);
@@ -69,7 +66,6 @@ export class Pool {
     const row = this.#db.prepare("delete from world where org = (select org from world where made_at >= ? order by made_at limit 1) returning json")
       .get(Date.parse(`${monthOf(this.#now())}-01T00:00:00Z`));
     if (!row) return null;
-    this.#quietUntil = this.#now() + QUIET;
     return JSON.parse(row.json as string);
   }
 }

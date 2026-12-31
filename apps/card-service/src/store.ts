@@ -70,7 +70,8 @@ export class Store {
         card_id text, state text not null, tx blob, last_valid_height integer, signature text, created_at integer not null,
         record_closed integer not null default 0
       ) strict;
-      create index if not exists request_state on request (state);
+      drop index if exists request_state;
+      create index if not exists request_open on request (state) where record_closed = 0;
       create table if not exists card (
         id text primary key, org text not null, seat integer not null, holder_seq integer not null,
         holder text not null, type text not null, frozen_by text, left integer not null default 0

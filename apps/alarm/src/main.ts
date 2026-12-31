@@ -2,11 +2,11 @@ import { createHash } from "node:crypto";
 import { address, fetchEncodedAccount, getAddressDecoder, getAddressEncoder, getProgramDerivedAddress } from "@solana/kit";
 import { connect, fetchConfig, findConfigPda, NENOS_PROGRAM_ADDRESS } from "@nenos/client";
 import { rpcChain, STALE } from "@nenos/card-service/chain";
+import { createPager } from "@nenos/card-service/pager";
 import { Alarm } from "./alarm.ts";
 
 const LOADER = address("BPFLoaderUpgradeab1e11111111111111111111111");
 const EVERY = Number(process.env.ROUND_SECONDS ?? 60) * 1000;
-const REPEAT = 60 * 60_000;
 
 function env(name: string): string {
   const value = process.env[name];
@@ -20,20 +20,6 @@ const log = (text: string) => console.log(`${new Date().toISOString()} ${text}`)
 
 const pager = process.env.PAGER_URL;
 if (!pager && !/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(env("SOLANA_RPC_URL"))) throw new Error("PAGER_URL is not set, so nobody would hear an alarm");
-
-const paged = new Map<string, number>();
-function page(text: string) {
-  if (Date.now() - (paged.get(text) ?? 0) < REPEAT) return;
-  paged.set(text, Date.now());
-  log(`ALARM ${text}`);
-  if (!pager) return;
-  fetch(pager, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }), signal: AbortSignal.timeout(10_000) })
-    .then((r) => { if (!r.ok) throw new Error(`answered ${r.status}`); })
-    .catch((e: Error) => {
-      paged.delete(text); // the next round finds the same problem and tries again
-      log(`PAGER FAILED ${e.message}`);
-    });
-}
 
 const [config] = await findConfigPda();
 const [programData] = await getProgramDerivedAddress({ programAddress: LOADER, seeds: [getAddressEncoder().encode(NENOS_PROGRAM_ADDRESS)] });
@@ -64,7 +50,7 @@ const alarm = new Alarm({
       "the program": createHash("sha256").update(code.data.subarray(4, 12)).update(code.data.subarray(45)).digest("hex"),
     };
   },
-  page, note: log,
+  page: createPager(pager, "ALARM", log), note: log,
 }, env("STATE_FILE"));
 
 // "node src/main.ts accept" after a planned change, such as a new program version.

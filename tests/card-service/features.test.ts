@@ -20,7 +20,7 @@ beforeEach(async () => {
   const sweep = loads.sweep.bind(loads);
   loads.sweep = (quick) => { const s = sweep(quick); sweeping.push(s); return s; };
   const server = createService({
-    access: new Access("Nenos", now), loads, cards: new Cards({ store, vibed, chain, loads }),
+    access: new Access("Nenos", "https://nenos.example", now), loads, cards: new Cards({ store, vibed, chain, loads }),
     changes: new Changes({ store, chain, signer, mint, now }), store, chain, webhookSecret: "whsec_fake", log: (l) => log.push(l),
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));

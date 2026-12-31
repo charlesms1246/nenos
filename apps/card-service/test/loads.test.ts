@@ -170,6 +170,8 @@ test("a transaction that died is rebuilt with the same payment", async () => {
   c.net.dead = true;
   await c.loads.sweep();
   assert.equal(state("r1"), "quoted");
+  const signature = c.store.request("r1")!.signature;
+  assert.ok(signature && signature === first.signature, "nothing tells it from a load that was never signed");
   Object.assign(c.net, { lose: false, dead: false });
   await tap(c, "r1", "100");
   await settle();
@@ -378,4 +380,15 @@ test("a debt is matched with Vibed's ledger, and a missing credit is reported", 
   await tap(c, "r2", "50");
   for (const wait of [0, 0, 120, 0, 901]) { if (wait) await c.pass(wait); await c.loads.sweep(); }
   assert.ok(c.pages.some((p) => /ledger/.test(p)), c.pages.join());
+});
+
+test("a full sweep asked for during a quick one is made up for by the next", async () => {
+  const id = await c.card();
+  await tap(c, "r1", "100");
+  await c.place(2, c.stranger.address);
+  const left = () => c.store.cards({ id })[0]!.left; // only a full sweep looks for people who left
+  await Promise.all([c.loads.sweep(true), c.loads.sweep()]);
+  assert.equal(left(), false);
+  await c.loads.sweep(true);
+  assert.equal(left(), true);
 });

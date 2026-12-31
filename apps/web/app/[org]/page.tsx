@@ -8,6 +8,7 @@ import { Shell } from "../../components/shell.tsx";
 import { Unfinished } from "../../components/unfinished.tsx";
 import { getStranded } from "../../lib/db.ts";
 import { openRemovals } from "../../lib/removal.ts";
+import { fewAtOnce } from "../../lib/few.ts";
 import { atGiftCardSeller } from "../../lib/gift-cards.ts";
 import { isAbove, type Company, type Seat } from "../../lib/company.ts";
 import { dollars, min, toUnits } from "../../lib/money.ts";
@@ -26,7 +27,7 @@ const OWNER_COMMANDS = [
 
 /** Card balances + the lower of vault and remaining limit + anything owed back. */
 async function getRisk(company: Company) {
-  const [views, owed] = await Promise.all([Promise.all(company.seats.map((s) => getCard(company.org, s.id))), getOwed(company.org)]);
+  const [views, owed] = await Promise.all([fewAtOnce(company.seats, (s) => getCard(company.org, s.id)), getOwed(company.org)]);
   const cards = views.reduce((sum, v) => {
     if (v.card && v.card.balance === null) throw new Error("a card balance is missing");
     return sum + (v.card ? toUnits(v.card.balance!) ?? 0n : 0n);
@@ -39,7 +40,7 @@ async function getRisk(company: Company) {
 
 /** A hint for the people above a seat. Nothing is stopped by it. */
 async function GiftCards({ company, seats }: { company: Company; seats: Seat[] }) {
-  const views = await Promise.all(seats.map(async (seat) => ({ seat, view: await getCard(company.org, seat.id).catch(() => null) })));
+  const views = await fewAtOnce(seats, async (seat) => ({ seat, view: await getCard(company.org, seat.id).catch(() => null) }));
   const found = views.map(({ seat, view }) => ({ seat, count: view?.card ? view.purchases.rows.filter(atGiftCardSeller).length : 0 })).filter((f) => f.count > 0);
   const total = found.reduce((sum, f) => sum + f.count, 0);
   if (total === 0) return null;

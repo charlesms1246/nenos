@@ -11,7 +11,7 @@ mkdir -p "$(dirname "$OUT")"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/nenos-pack.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 git archive HEAD | tar x -C "$WORK"
-(cd "$WORK" && npx --yes pnpm@9.15.0 install --frozen-lockfile --ignore-scripts && cd apps/web && env -u NODE_ENV NEXT_TELEMETRY_DISABLED=1 node_modules/.bin/next build) >&2
+(cd "$WORK" && npx --yes pnpm@9.15.0 install --frozen-lockfile --ignore-scripts && npx --yes pnpm@9.15.0 -r run check && cd apps/web && env -u NODE_ENV NEXT_TELEMETRY_DISABLED=1 node_modules/.bin/next build) >&2
 
 # Without these settings a Mac adds files of its own.
 COPYFILE_DISABLE=1 tar czf "$OUT.new" --no-xattrs --exclude node_modules --exclude ./apps/web/.next/cache --exclude '*.md' --exclude '.env*' -C "$WORK" .

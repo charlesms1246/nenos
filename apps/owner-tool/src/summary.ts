@@ -1,7 +1,7 @@
 // What happened in one month, worked out from Solana alone.
 import { isSome, type Address, type Rpc, type Signature, type SolanaRpcApi } from "@solana/kit";
 import { setTimeout as sleep } from "node:timers/promises";
-import { readTransaction, type PastTransaction, type Seat } from "@nenos/client";
+import { monthOf, readTransaction, type PastTransaction, type Seat } from "@nenos/client";
 import { NenosInstruction as Kind, parseNenosInstruction } from "@nenos/client/owner";
 import { bySlot, routes, type Move } from "./balance.ts";
 
@@ -28,7 +28,7 @@ export function parseMonth(text: string, now = new Date()) {
   const [year, month] = [Number(match[1]), Number(match[2])];
   const [start, end] = [Date.UTC(year, month - 1, 1), Date.UTC(year, month, 1)];
   if (start > now.getTime()) return null;
-  return { start: start / 1000, end: end / 1000, current: end > now.getTime(), number: year * 12 + month };
+  return { start: start / 1000, end: end / 1000, current: end > now.getTime(), number: monthOf(start) };
 }
 
 export async function readMonth(o: {

@@ -36,6 +36,7 @@ import {
   findUsdcAccount,
   getLoadRecordDecoder,
   LOAD_RECORD_DISCRIMINATOR,
+  monthOf,
   NENOS_PROGRAM_ADDRESS,
   setHolder,
   setTerms,
@@ -123,10 +124,7 @@ function usdc(units: bigint): string {
 }
 const who = (holder: Address) => (holder === NONE ? "empty" : holder);
 
-function spentNow(seat: Seat): bigint {
-  const now = new Date();
-  return seat.month === now.getUTCFullYear() * 12 + now.getUTCMonth() + 1 ? seat.spent : 0n;
-}
+const spentNow = (seat: Seat): bigint => (seat.month === monthOf() ? seat.spent : 0n);
 
 async function main() {
   const command = positionals[0];

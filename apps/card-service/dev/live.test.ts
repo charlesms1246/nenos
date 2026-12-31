@@ -1,6 +1,8 @@
 // The whole path on a real local Solana node, through HTTP only: company, seats, card, load, failed load, removal.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createSignableMessage, createSolanaRpc, generateKeyPairSigner, getTransactionDecoder, getTransactionEncoder, partiallySignTransaction, type KeyPairSigner } from "@solana/kit";
@@ -83,4 +85,22 @@ test("a company from nothing to a working card, a failed load and a removal", { 
   await change({ kind: "setHolder", org, seat: 1, holder: null });
   await until("empty seat", async () => (await seat(org, 1)).holder !== member.address);
   console.log(`vault ${fromBase(BigInt(await vault(org)))} USDC\n${local.log()}`);
+
+  // With empty records, both loads on chain are a problem for a person. The pager fails the first time.
+  const got: string[] = [];
+  const pager = createServer(async (req, res) => {
+    got.push(JSON.parse(Buffer.concat(await req.toArray()).toString()).text);
+    res.writeHead(got.length === 1 ? 500 : 200).end();
+  });
+  await new Promise<void>((done) => pager.listen(0, "127.0.0.1", done));
+  try {
+    await local.stopCards();
+    Object.assign(local.settings, { DATABASE_FILE: `${local.settings.DATABASE_FILE}.empty`, PAGER_URL: `http://127.0.0.1:${(pager.address() as AddressInfo).port}`, FULL_SWEEP_SECONDS: "1" });
+    await local.startCards();
+    await until("a second try", async () => got.length === 3);
+    await sleep(8000); // more sweeps find the same
+    assert.ok(got.every((text) => text.includes("is on chain but not in our records")), got.join("\n"));
+    assert.deepEqual([got.length, new Set(got).size, got.filter((text) => text === got[0]).length], [3, 2, 2], "each once, and the failed one again");
+    assert.match(local.log(), /PAGER FAILED answered 500/);
+  } finally { pager.close(); }
 });

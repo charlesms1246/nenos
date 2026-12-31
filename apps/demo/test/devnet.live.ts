@@ -52,7 +52,7 @@ before(async () => {
   service = spawn(process.execPath, [file("apps/card-service/src/main.ts")], {
     env: {
       PATH: process.env.PATH!, VIBED_BASE_URL: vibed.url, VIBED_API_KEY: vibed.key, VIBED_WEBHOOK_SECRET: "whsec_fake", PARTNER_FEE_BPS: process.env.PARTNER_FEE_BPS ?? "100", SOLANA_RPC_URL: url,
-      USDC_MINT: mint, SIGNER_KEY_FILE: file("keys/devnet-service.json"), DATABASE_FILE: join(dir, "cards.db"), SITE_NAME: "Nenos (test money)", PORT: `${API}`,
+      USDC_MINT: mint, SIGNER_KEY_FILE: file("keys/devnet-service.json"), DATABASE_FILE: join(dir, "cards.db"), SITE_NAME: "Nenos (test money)", SITE_ADDRESS: "http://localhost:3000", PORT: `${API}`,
     },
   });
   for (const s of [service.stdout, service.stderr]) s!.on("data", (d) => (log += d));

@@ -12,6 +12,7 @@ import { Shell } from "../../../../components/shell.tsx";
 import { openRemovals } from "../../../../lib/removal.ts";
 import { isAbove, limitsOf, manages, placesFor, type Seat } from "../../../../lib/company.ts";
 import { getNames } from "../../../../lib/db.ts";
+import { fewAtOnce } from "../../../../lib/few.ts";
 import { earlierPeople, type Earlier } from "../../../../lib/past.ts";
 import { dollars, toUnits } from "../../../../lib/money.ts";
 import { getCard, getPast, type CardView } from "../../../../lib/service.ts";
@@ -155,7 +156,7 @@ async function Branch({ org, seat, seats }: { org: string; seat: number; seats: 
 }
 
 async function branchCards(org: string, seats: Seat[]) {
-  const views = await Promise.all(seats.map((s) => getCard(org, s.id).catch(() => null)));
+  const views = await fewAtOnce(seats, (s) => getCard(org, s.id).catch(() => null));
   const cards = views.flatMap((v) => (v?.card ? [v.card] : []));
   return { total: cards.length + views.filter((v) => !v).length, frozen: cards.filter((c) => c.frozen && c.frozenBy !== "holder").length, unknown: views.includes(null) };
 }

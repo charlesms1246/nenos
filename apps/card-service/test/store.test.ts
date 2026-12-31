@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { Store, type LoadRequest } from "../src/store.ts";
 
@@ -52,4 +56,26 @@ test("starting a removal marks every card of that person, in any seat", () => {
   assert.deepEqual(s.cards({ org: "o" }).map((c) => c.left), [true, true, false]);
   assert.equal(s.removing("o", 3, 1), true);
   assert.equal(s.removing("o", 3, 2), false);
+});
+
+test("finished loads cost the sweep nothing, also in a database from before", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nenos-store-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const file = join(dir, "cards.db");
+  new Store(file).close();
+  const before = new DatabaseSync(file);
+  before.exec("drop index if exists request_open; create index if not exists request_state on request (state)");
+  before.close();
+  const asked: string[] = [];
+  const s = new Store(file);
+  const prepare = DatabaseSync.prototype.prepare;
+  DatabaseSync.prototype.prepare = function (sql: string) { asked.push(sql); return prepare.call(this, sql); };
+  try { s.requestsIn("sent", "completed"); } finally { DatabaseSync.prototype.prepare = prepare; }
+  s.close();
+  const db = new DatabaseSync(file);
+  const plan = db.prepare(`explain query plan ${asked[0]}`).all("sent", "completed").map((r) => r.detail).join();
+  const indexes = db.prepare("select name from sqlite_master where type = 'index' and name like 'request_%'").all().map((r) => r.name);
+  db.close();
+  assert.match(plan, /USING INDEX request_open/);
+  assert.deepEqual(indexes, ["request_open"], "the old index is only a cost now");
 });

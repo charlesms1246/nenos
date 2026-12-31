@@ -7,6 +7,7 @@ import { cleanName, finishRemoval, getRemoval, getRequest, requestDeclined, requ
 import { checkToSign, startCheck } from "../lib/check.ts";
 import { whoPlaced } from "../lib/history.ts";
 import { demoOn } from "../lib/demo.ts";
+import { fewAtOnce } from "../lib/few.ts";
 import { settled } from "../lib/settled.ts";
 import { toUnits } from "../lib/money.ts";
 import { closeCards, removedInside, stillSits } from "../lib/removal.ts";
@@ -182,17 +183,15 @@ export const freezeBranch = async (org: string, seatId: number) => result(async 
   if (!company.seats[seatId] || !isAbove(company, wallet, seatId)) throw new Refused("Only someone above this seat can do this.");
   const seats = company.seats.filter((s) => s.holder && s.path.includes(seatId));
   let failed = 0;
-  for (let i = 0; i < seats.length; i += 5) {
-    await Promise.all(seats.slice(i, i + 5).map(async (s) => {
-      try {
-        const { card } = await getCard(org, s.id);
-        // A card that its holder froze is frozen again from above. Otherwise the holder could undo it.
-        if (card && !(card.frozen && card.frozenBy === "above")) await callService("POST", `${seatUrl(org, s.id)}/freeze`, {});
-      } catch {
-        failed++;
-      }
-    }));
-  }
+  await fewAtOnce(seats, async (s) => {
+    try {
+      const { card } = await getCard(org, s.id);
+      // A card that its holder froze is frozen again from above. Otherwise the holder could undo it.
+      if (card && !(card.frozen && card.frozenBy === "above")) await callService("POST", `${seatUrl(org, s.id)}/freeze`, {});
+    } catch {
+      failed++;
+    }
+  });
   if (failed) throw new Refused(`${failed} ${failed === 1 ? "card is" : "cards are"} still usable. Try again.`);
   return null;
 });

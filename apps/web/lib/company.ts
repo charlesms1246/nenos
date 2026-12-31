@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { address, fetchEncodedAccounts, isAddress, type Address, type Base58EncodedBytes } from "@solana/kit";
-import { connect, findSeatPda, findUsdcAccount, getOrgDecoder, getSeatDecoder, NENOS_PROGRAM_ADDRESS } from "@nenos/client";
+import { connect, findSeatPda, findUsdcAccount, getOrgDecoder, getSeatDecoder, MAX_LEVELS, monthOf, NENOS_PROGRAM_ADDRESS } from "@nenos/client";
 import { getNames, getOpenRemovals } from "./db.ts";
 import { min } from "./money.ts";
 import { share } from "./share.ts";
@@ -55,7 +55,7 @@ export const getCompany = cache(async (org: string): Promise<Company | null> => 
   const { owner, vault, balance } = chain;
 
   const now = new Date();
-  const month = now.getUTCFullYear() * 12 + now.getUTCMonth() + 1;
+  const month = monthOf(now.getTime());
   const { company, titles, people } = getNames(org);
   const code = company?.code ?? codeOf(org);
   const leaving = new Set(getOpenRemovals(org).map((r) => `${r.seat}.${r.seq}`));
@@ -102,7 +102,6 @@ export function placesFor(company: Company, wallet: string, seat: Seat): Seat[] 
   return company.seats.filter((to) => to.id !== seat.parent && to.canManage && to.open && !to.leaving && !to.path.includes(seat.id) &&
     to.path.length + levels <= MAX_LEVELS && to.path.some((id) => seat.path.slice(1).includes(id) && manages(company.seats[id], wallet)));
 }
-const MAX_LEVELS = 8;
 export const belongs = (company: Company, wallet: string) => company.owner === wallet || company.seats.some((s) => s.holder === wallet);
 
 /** Every seat this wallet holds and every organisation it owns. Anyone can seat any wallet, so this list can be long. */
