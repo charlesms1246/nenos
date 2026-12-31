@@ -27,11 +27,21 @@ export class Cards {
     return this.#store.cards({ org, seat: seatId, holder }).find((c) => c.holderSeq === holderSeq && !c.left);
   }
 
+  /** What someone who was in this seat before bought. For those above, not for the person who left. */
+  async past(org: Address, seat: number, holderSeq: number, wallet: Address) {
+    if (!isAbove(await standing(this.#d, org, seat, wallet))) throw new Refused(NOT_YOURS, 403);
+    const rows = this.#store.cards({ org, seat }).filter((c) => c.holderSeq === holderSeq);
+    return { cards: await Promise.all(rows.map((row) => this.#show(row))) };
+  }
+
   async view(org: Address, seat: number, wallet: Address) {
     const s = await standing(this.#d, org, seat, wallet);
     if (!s.self && !isAbove(s)) throw new Refused(NOT_YOURS, 403);
     const row = this.#current(org, s);
-    if (!row) return { card: null };
+    return row ? this.#show(row) : { card: null };
+  }
+
+  async #show(row: CardRow) {
     const [card, purchases] = await Promise.all([this.#vibed.card(row.id), this.#vibed.purchases(row.id)]);
     return {
       card: {

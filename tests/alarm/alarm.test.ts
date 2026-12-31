@@ -31,6 +31,7 @@ beforeEach(async () => {
       if (!res.ok) throw new Error(`relay ${res.status}`);
       return (await res.json()).match;
     },
+    cover: async () => (await c.tokens(c.service.address)) + BigInt((await (await fetch(`${base}/balance`, { headers: { authorization: "Bearer secret" } })).json()).balance),
     settings: async () => ({}), page: (t) => pages.push(t), note: () => {}, now: c.now,
   }, ":memory:");
 });
@@ -175,7 +176,7 @@ const topup = { id: "p", kind: "topup", status: "processing", cardId: "card", pa
 test("accepting a card for its real holder does not accept the thief who loaded it first", async () => {
   const said: string[] = [];
   const open = [record("thief", 9)];
-  const a = new Alarm({ records: async () => open, match: async () => topup, settings: async () => ({}), page: (t) => said.push(t), note: () => {} }, ":memory:");
+  const a = new Alarm({ records: async () => open, match: async () => topup, cover: async () => 0n, settings: async () => ({}), page: (t) => said.push(t), note: () => {} }, ":memory:");
   await a.round(); // seat 9 loads a card that belongs to seat 2
   open.push(record("honest", 2));
   await a.round();
@@ -191,7 +192,7 @@ test("someone using the state file at the same moment does not stop the alarm", 
   const dir = mkdtempSync(join(tmpdir(), "nenos-alarm-lock-"));
   const file = join(dir, "state.db");
   try {
-    const a = new Alarm({ records: async () => [record("x", 2)], match: async () => topup, settings: async () => ({}), page: () => {}, note: () => {} }, file);
+    const a = new Alarm({ records: async () => [record("x", 2)], match: async () => topup, cover: async () => 0n, settings: async () => ({}), page: () => {}, note: () => {} }, file);
     const other = new DatabaseSync(file);
     other.exec("begin immediate");
     await assert.doesNotReject(a.round());
@@ -200,4 +201,17 @@ test("someone using the state file at the same moment does not stop the alarm", 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("C-17: the alarm fires as soon as the float and our Vibed balance cannot cover what is owed", async () => {
+  await c.card();
+  await c.setTokens(c.service.address, 0n);
+  await c.fake.control("/next", { outcome: "failed" });
+  await tap(c, "r2", "100");
+  await sweeps();
+  await c.fake.control("/settings", { balance_usd: 0 });
+  assert.equal(c.store.owed().length, 1);
+  pages.length = 0;
+  await alarm.round();
+  assert.match(pages.join(), /cover|owed|balance|float/i, "nobody is told until the debt is 90 minutes old");
 });

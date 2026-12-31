@@ -13,6 +13,8 @@ export interface Watch {
   /** Every open load record on chain. */
   records(): Promise<LoadRecord[]>;
   match(payAddress: string): Promise<Match | null>;
+  /** What we can pay failed loads back with: the card service's own USDC and our balance at Vibed. */
+  cover(): Promise<bigint>;
   /** Things that should never change unnoticed: who may sign, who may upgrade, the program itself. */
   settings(): Promise<Record<string, string>>;
   /** Called in every round for as long as the problem is there, so a message that got lost is sent again. */
@@ -70,6 +72,12 @@ export class Alarm {
     const rank = (l: (typeof loads)[number]) => (l.m?.kind === "card" ? 0 : 1);
     loads.sort((a, b) => rank(a) - rank(b) || Number(a.r.createdAt - b.r.createdAt));
     for (const { r, m } of loads) await attempt(`the load to ${r.payAddress}`, async () => this.#load(r, m));
+
+    const owed = loads.filter(({ m }) => m && FAILED.includes(m.status)).reduce((sum, { r }) => sum + r.amountLeft, 0n);
+    if (owed) {
+      const cover = await attempt("what we can pay back with", () => this.#w.cover());
+      if (cover !== undefined && cover < owed) this.#w.page(`We owe ${usd(owed)} for failed loads and our float and Vibed balance cover only ${usd(cover)}. Refill the float`);
+    }
 
     for (const what of this.#failures.keys()) if (!failed.has(what)) this.#failures.delete(what);
     return failed.size === 0;

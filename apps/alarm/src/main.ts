@@ -37,15 +37,20 @@ function page(text: string) {
 
 const [config] = await findConfigPda();
 const [programData] = await getProgramDerivedAddress({ programAddress: LOADER, seeds: [getAddressEncoder().encode(NENOS_PROGRAM_ADDRESS)] });
+async function ask(path: string) {
+  const res = await fetch(relay + path, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(60_000) });
+  if (!res.ok) throw new Error(`the relay answered ${res.status}`);
+  return res.json();
+}
 const alarm = new Alarm({
   async records() {
     if ((await chain.age()) > STALE) throw new Error("the Solana node is behind");
     return chain.records();
   },
-  async match(payAddress) {
-    const res = await fetch(`${relay}/match/${payAddress}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(60_000) });
-    if (!res.ok) throw new Error(`the relay answered ${res.status}`);
-    return (await res.json()).match;
+  match: async (payAddress) => (await ask(`/match/${payAddress}`)).match,
+  async cover() {
+    const { data } = await fetchConfig(rpc, config, { commitment: "finalized" });
+    return (await chain.usdc(data.signer)) + BigInt((await ask("/balance")).balance);
   },
   async settings() {
     const { data } = await fetchConfig(rpc, config, { commitment: "finalized" });

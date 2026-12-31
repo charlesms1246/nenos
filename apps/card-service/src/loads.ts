@@ -214,7 +214,7 @@ export class Loads {
       }
       if (quick) return;
       if ((await this.#d.chain.age().catch(() => 0)) > STALE) this.#d.page("the Solana node is behind, so people who left may not be noticed", "sweep");
-      for (const check of [() => this.#findUnknownLoads(), () => this.#findLeavers(), () => this.freezeLeavers()]) {
+      for (const check of [() => this.#findUnknownLoads(), () => this.#findLeavers(), () => this.freezeLeavers(), () => this.#matchLedger()]) {
         await check().catch((e: Error) => this.#d.page(`a check failed: ${e.message}`, "sweep"));
       }
     } finally {
@@ -243,6 +243,20 @@ export class Loads {
    * Marks the cards of people who were taken out of their seat without going through us.
    * shortcut: reads each seat on every sweep. Read them in groups when there are hundreds of cards.
    */
+  /** We pay a failed load back from our own float. This checks that Vibed gave us that money, as its ledger should say. */
+  async #matchLedger() {
+    const { store, vibed, page } = this.#d;
+    const open = store.uncredited();
+    if (!open.length) return;
+    // Every payment comes in and goes out again to the card. Only what is left over is money that we got back.
+    const net = new Map<string, number>();
+    for (const r of await vibed.ledger()) if (r.clientRef) net.set(r.clientRef, (net.get(r.clientRef) ?? 0) + Number(r.amountUsd));
+    for (const { requestId, at } of open) {
+      if ((net.get(requestId) ?? 0) > 0.005) store.credited(requestId);
+      else if (this.#now() - at > 15 * MINUTE) page("Vibed's ledger does not show the money of this failed load", requestId);
+    }
+  }
+
   async #findLeavers() {
     for (const card of this.#d.store.cards({})) {
       if (card.left) continue;

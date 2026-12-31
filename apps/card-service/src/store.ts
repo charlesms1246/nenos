@@ -80,7 +80,7 @@ export class Store {
       ) strict;
       create table if not exists liability (
         request_id text primary key references request (id), amount integer not null, reason text not null, at integer not null,
-        cleared_at integer
+        cleared_at integer, credited integer not null default 0
       ) strict;
     `);
   }
@@ -134,6 +134,15 @@ export class Store {
       this.#db.prepare("insert into liability (request_id, amount, reason, at) values (?, ?, ?, ?)").run(id, amount, reason, now);
       return true;
     });
+  }
+
+  /** Debts for which we have not seen Vibed put the money into our balance. */
+  uncredited(): { requestId: string; at: number }[] {
+    return this.#db.prepare("select request_id, at from liability where credited = 0").all().map((r) => ({ requestId: r.request_id as string, at: r.at as number }));
+  }
+
+  credited(id: string) {
+    this.#db.prepare("update liability set credited = 1 where request_id = ?").run(id);
   }
 
   clearDebt(id: string, now: number): boolean {

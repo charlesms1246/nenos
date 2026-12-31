@@ -224,6 +224,10 @@ test("after the seat is empty, the leaver's cards in other seats are still liste
   const r = await call(owner, "GET", `/orgs/${c.org}/seats/2/removal`);
   assert.equal(r.holder, c.stranger.address);
   assert.deepEqual(r.cards.map((x: any) => [x.id, x.frozen]), [[other, true]]);
+  const past = await call(owner, "GET", `/orgs/${c.org}/seats/2/card/1`);
+  assert.deepEqual(past.cards.map((x: any) => x.card.id), [old]);
+  assert.ok(Array.isArray(past.cards[0].purchases.rows));
+  assert.equal((await call(await login(c.member), "GET", `/orgs/${c.org}/seats/2/card/1`)).status, 403);
   const first = await call(owner, "GET", `/orgs/${c.org}/seats/2/removal/1`);
   assert.deepEqual([first.holder, first.cards.map((x: any) => x.id)], [c.member.address, [old]]);
   assert.equal((await call(owner, "GET", `/orgs/${c.org}/seats/2/removal/9`)).holder, null);

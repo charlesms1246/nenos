@@ -23,6 +23,7 @@ beforeEach(async () => {
       if (!res.ok) throw new Error(`relay ${res.status}`);
       return (await res.json()).match;
     },
+    cover: async () => (await c.tokens(c.service.address)) + BigInt((await (await fetch(`${base}/balance`, { headers: { authorization: "Bearer secret" } })).json()).balance),
     settings: async () => settings, page: (t) => pages.push(t), note: (t) => notes.push(t), now: c.now,
   }, ":memory:");
 });

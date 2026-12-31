@@ -204,8 +204,9 @@ export class Vibed {
     return toBase((await this.#call("GET", "/balance")).balance_usd);
   }
 
+  /** The newest changes of our own balance. Each row carries the reference that we gave with the payment. */
   async ledger(): Promise<{ id: string; type: string; amountUsd: string; cardId: string | null; clientRef: string | null; status: string }[]> {
-    const j = await this.#call("GET", "/ledger");
+    const j = await this.#call("GET", "/ledger?limit=500");
     return j.data.map((r: any) => ({
       id: String(r.id), type: r.type, amountUsd: r.amount_usd,
       cardId: text(r.card_id), clientRef: text(r.client_ref), status: r.status,

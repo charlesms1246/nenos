@@ -350,3 +350,19 @@ test("one unreadable seat, or a node showing an earlier holder, retires nobody b
   assert.equal(c.store.cards({ id: card })[0]!.left, true);
   assert.equal(c.store.cards({ id: bad })[0]!.left, false);
 });
+
+test("a debt is matched with Vibed's ledger, and a missing credit is reported", async () => {
+  await c.card();
+  await c.fake.control("/next", { outcome: "failed" });
+  await tap(c, "r1", "50");
+  for (const wait of [0, 0, 120, 0, 0]) { if (wait) await c.pass(wait); await c.loads.sweep(); }
+  assert.equal(c.store.request("r1")!.state, "returned");
+  assert.deepEqual(c.store.uncredited(), []);
+  // Another debt, for which the ledger shows money in and out, and nothing given back.
+  const row = { id: "1", type: "x", cardId: null, clientRef: "r2", status: "done" };
+  c.vibed.ledger = async () => [{ ...row, amountUsd: "50.50" }, { ...row, amountUsd: "-50.50" }];
+  await c.fake.control("/next", { outcome: "failed" });
+  await tap(c, "r2", "50");
+  for (const wait of [0, 0, 120, 0, 901]) { if (wait) await c.pass(wait); await c.loads.sweep(); }
+  assert.ok(c.pages.some((p) => /ledger/.test(p)), c.pages.join());
+});

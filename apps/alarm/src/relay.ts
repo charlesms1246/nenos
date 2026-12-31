@@ -49,8 +49,10 @@ export function createRelay(vibed: Vibed, token: string, file = ":memory:") {
     const answer = (status: number, body: object) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
     const address = /^\/match\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(req.url ?? "")?.[1];
     if (!timingSafeEqual(hash(req.headers.authorization ?? ""), hash(`Bearer ${token}`))) return answer(401, {});
-    if (req.method !== "GET" || !address) return answer(404, {});
+    const balance = req.url === "/balance";
+    if (req.method !== "GET" || (!address && !balance)) return answer(404, {});
     try {
+      if (!address) return answer(200, { balance: (await vibed.balance()).toString() });
       answer(200, { match: await find(address) });
     } catch (e) {
       console.error(`relay: ${(e as Error).message}`);
