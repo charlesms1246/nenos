@@ -1,0 +1,12 @@
+**/node_modules
+**/.next
+**/.env*
+**/*.db*
+**/*.md
+.git
+keys
+target
+.anchor
+test-ledger
+*-keypair.json
+**/*-keypair.json
