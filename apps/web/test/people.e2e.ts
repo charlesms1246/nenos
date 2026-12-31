@@ -82,6 +82,26 @@ describe("people", { concurrency: true }, () => {
     await ask(sam, "70");
     await sam.getByText("It was sent to Maya Lindqvist (Sales lead).").waitFor();
 
+    // What Sam keeps with a purchase is seen above, and only Sam may change it.
+    await sam.goto(on.seat(2));
+    await sam.getByText("1 purchase has no receipt or note.").waitFor();
+    await sam.getByRole("button", { name: "Add details for Uber Trip" }).click();
+    await sam.getByLabel("Receipt").setInputFiles({ name: "x.exe", mimeType: "image/png", buffer: Buffer.from("not a picture") });
+    await sam.getByText("Choose a JPEG, PNG, WebP or PDF file.").waitFor();
+    await sam.getByLabel("Receipt").setInputFiles({ name: "x.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 made up") });
+    await sam.getByRole("button", { name: "Delete the receipt" }).waitFor();
+    await sam.getByLabel("Note").fill("Taxi to a client");
+    await sam.getByLabel("Category").selectOption("Travel");
+    await on.shoot(sam, "note");
+    await sam.getByRole("button", { name: "Save" }).click();
+    await sam.getByText("Travel: Taxi to a client").waitFor();
+    assert.equal(await sam.getByText("no receipt or note").count(), 0);
+    await priya.goto(on.seat(2));
+    await priya.getByText("Travel: Taxi to a client").waitFor();
+    assert.equal(await priya.getByRole("button", { name: /details for/ }).count(), 0);
+    const [receipt] = await Promise.all([priya.waitForEvent("download"), priya.getByRole("link", { name: "Download the receipt for Uber Trip" }).click()]);
+    assert.match(receipt.suggestedFilename(), /^receipt-[\d-]+\.pdf$/);
+
     await priya.goto(on.seat(1));
     const loaded = async () => cents(await priya.locator("dt:text('Loaded this month') + dd").innerText());
     const before = await loaded();

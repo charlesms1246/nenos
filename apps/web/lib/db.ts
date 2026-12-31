@@ -5,8 +5,10 @@ import { DatabaseSync } from "node:sqlite";
 /** A request can be approved, and its phone number is kept, for this long. */
 export const WAIT = 2 * 86_400_000;
 
+export const DB_FILE = process.env.NENOS_WEB_DB ?? "web.db";
+
 const open = () => {
-  const file = process.env.NENOS_WEB_DB ?? "web.db";
+  const file = DB_FILE;
   const db = new DatabaseSync(file);
   // Names and phone numbers: for this user only. The files that SQLite adds beside it get the same rights.
   if (file !== ":memory:") chmodSync(file, 0o600);
@@ -34,6 +36,13 @@ const open = () => {
     create table if not exists draft (org text primary key, wallet text not null, created_at integer not null, names text not null) strict;
     create table if not exists demo (org text primary key, taken_at integer not null, manager text not null, next text not null, loaded text not null) strict;
     create table if not exists stranded (card text primary key, org text not null, seat integer not null, amount text not null) strict;
+    create table if not exists bought (
+      org text not null, card text not null, purchase text not null, note text not null, category text not null, primary key (org, card, purchase)
+    ) strict;
+    create table if not exists receipt (
+      id text primary key, org text not null, card text not null, purchase text not null, added_by text not null, type text not null, size integer not null,
+      unique (org, card, purchase)
+    ) strict;
   `);
   const forget = () => db.prepare("update request set phone = null where phone is not null and created_at < ?").run(Date.now() - WAIT);
   forget();
@@ -45,7 +54,8 @@ const db = () => (kept.nenosDb ??= open());
 
 /** Text that a person typed as a name. Hidden and direction-changing characters could make one name look like another.
  * This also removes the joiners that some Persian and Indian names use, so those can look slightly different. */
-export const cleanName = (text: unknown) => String(text ?? "").normalize("NFC").replace(/\p{C}/gu, "").replace(/\s+/gu, " ").trim().slice(0, 60).trim();
+export const cleanName = (text: unknown) => cleanText(text, 60);
+const cleanText = (text: unknown, most: number) => String(text ?? "").normalize("NFC").replace(/\p{C}/gu, "").replace(/\s+/gu, " ").trim().slice(0, most).trim();
 
 export function getNames(org: string) {
   const company = db().prepare("select name, code from company where org = ?").get(org) as { name: string; code: string } | undefined;
@@ -134,3 +144,30 @@ export const saveDemo = (d: Demo) => db().prepare("insert into demo values (?, ?
 export const getDemo = (org: string) => db().prepare("select org, manager, next, loaded from demo where org = ?").get(org) as Demo | undefined;
 /** Somebody in a made-up company, and not a real person with a wallet of their own. */
 export const isDemoWallet = (wallet: string) => !!db().prepare("select 1 from demo where next = ?1 union select 1 from person join demo using (org) where wallet = ?1 limit 1").get(wallet);
+
+// ---- what people keep with a purchase
+/** All receipts of one company together. */
+const ROOM = 500 * 1024 * 1024;
+export interface Kept { note: string; category: string; receipt: string | null }
+export interface ReceiptRow { id: string; org: string; card: string; purchase: string; added_by: string; type: "jpg" | "png" | "webp" | "pdf"; size: number }
+type OfCard = { org: string; card: string };
+/** By purchase. `receipt` is the wallet that added it. */
+export function getKept(org: string, card: string) {
+  const kept = new Map<string, Kept>();
+  for (const { purchase, note, category } of db().prepare("select purchase, note, category from bought where org = ? and card = ?").all(org, card) as { purchase: string; note: string; category: string }[]) kept.set(purchase, { note, category, receipt: null });
+  for (const { purchase, added_by } of db().prepare("select purchase, added_by from receipt where org = ? and card = ?").all(org, card) as { purchase: string; added_by: string }[]) kept.set(purchase, { note: "", category: "", ...kept.get(purchase), receipt: added_by });
+  return kept;
+}
+export const saveBought = (at: OfCard & { purchase: string }, note: unknown, category: string) =>
+  db().prepare("insert into bought values (?, ?, ?, ?, ?) on conflict (org, card, purchase) do update set note = excluded.note, category = excluded.category").run(at.org, at.card, at.purchase, cleanText(note, 200), category);
+export const getReceipt = (at: OfCard & { purchase: string }) =>
+  db().prepare("select * from receipt where org = ? and card = ? and purchase = ?").get(at.org, at.card, at.purchase) as ReceiptRow | undefined;
+/** Takes the place and the room before the file is written, so two files at once cannot pass a limit together. */
+export function reserveReceipt(r: ReceiptRow): true | "taken" | "full" {
+  if (getReceipt(r)) return "taken";
+  const { used } = db().prepare("select coalesce(sum(size), 0) as used from receipt where org = ?").get(r.org) as { used: number };
+  if (used + r.size > ROOM) return "full";
+  db().prepare("insert into receipt values (?, ?, ?, ?, ?, ?, ?)").run(r.id, r.org, r.card, r.purchase, r.added_by, r.type, r.size);
+  return true;
+}
+export const dropReceipt = (id: string) => db().prepare("delete from receipt where id = ?").run(id);

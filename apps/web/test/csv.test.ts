@@ -9,6 +9,8 @@ test("shop names cannot become formulas or break the columns, and amounts stay n
   assert.match(text, /"'=HYPERLINK\(""x""\),1",-12\.50,/);
   assert.match(text, /"Two\nlines"/);
   assert.match(text, /"'@lead"/);
+  const kept = toCsv([{ rows: [{ ...row, description: "Shop" }], kept: new Map([["1", { note: "=1+1", category: "Travel", receipt: "wallet" }]]), who: { id: "A-0001.1", title: "Lead", person: "Ann", card: "1234" } }]);
+  assert.match(kept, /"1234","Travel","'=1\+1","yes"\r\n$/);
 });
 
 test("earlier people are everyone before the present one, or everyone when the seat is empty", () => {

@@ -67,6 +67,17 @@ test("two visitors get different companies and keys, and neither can see, sign i
     ["setFrozen", [a.org, 1, true]], ["startChange", [a.org, { kind: "setHolder", seat: 1, holder: null }]],
     ["startLoad", [{ id: "00000000-0000-4000-8000-000000000001", org: a.org, seat: 0, onCard: "20" }]],
   ] as const) assert.ok((await act(name, [...args], { cookie })).answer?.error, `B may ${name} in A's company`);
+  // Notes work in B's own company. Files are off for everyone.
+  const view = await (await fetch(`${north.local.api}/orgs/${b.org}/seats/1/card`, { headers: { authorization: `Bearer ${cookie.split("=")[1]}` } })).json();
+  const which = { org: b.org, seat: 1, seq: 1, card: view.card.id, purchase: view.purchases.rows[0].id };
+  const url = `${site}/${b.org}/seats/1/receipt?${new URLSearchParams({ seq: "1", card: which.card, purchase: which.purchase })}`;
+  for (const method of ["GET", "POST", "DELETE"]) {
+    const res = await fetch(url, { method, headers: { cookie, "sec-fetch-site": "same-origin" }, body: method === "POST" ? "%PDF-1.7" : undefined });
+    assert.equal(res.status, 404);
+    assert.match(await res.text(), /switched off in the trial/);
+  }
+  assert.match((await act("saveNote", [which, "x", ""], { cookie })).answer.error, /Only the person whose card/);
+  assert.match(await (await fetch(`${site}/${b.org}/seats/1`, { headers: { cookie } })).text(), /purchases have(<!-- -->)? no (<!-- -->)?note/);
   // Anyone may ask for the text to sign. Signing it as B removes nobody in A's company.
   const text = (await act("confirmRemoval", [a.org, 1], { cookie })).answer.ok.message;
   assert.ok((await act("startRemoval", [a.org, 1, text, await signText(priya, text)], { cookie })).answer?.error);

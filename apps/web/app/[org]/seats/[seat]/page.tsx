@@ -6,7 +6,7 @@ import { Bar, Limits } from "../../../../components/bars.tsx";
 import { FreezeButton, FreezeBranch } from "../../../../components/card-tools.tsx";
 import { Person } from "../../../../components/person.tsx";
 import { Unfinished } from "../../../../components/unfinished.tsx";
-import { Purchases } from "../../../../components/purchases.tsx";
+import { Purchases, type Of } from "../../../../components/purchases.tsx";
 import { Repeating } from "../../../../components/repeating.tsx";
 import { SeatTools } from "../../../../components/seat-tools.tsx";
 import { Shell } from "../../../../components/shell.tsx";
@@ -69,7 +69,7 @@ export default async function SeatPage({ params, searchParams }: { params: Promi
           <section className="panel">
             <h2>Card activity</h2>
             {!seesCard ? <p className="muted">Only this person and the managers above them can see purchases.</p>
-              : <Suspense fallback={READING}><Activity view={view!} csv={`/${org}/seats/${seat.id}/activity.csv`} /></Suspense>}
+              : <Suspense fallback={READING}><Activity view={view!} csv={`/${org}/seats/${seat.id}/activity.csv`} of={{ org, seat: seat.id, seq: seat.holderSeq, wallet, change: seat.holder === wallet }} /></Suspense>}
           </section>
           {(above || isOwner) && <Suspense><Repeats view={view!} mayStop={seat.leaving || seat.until !== null} /></Suspense>}
           {chosen && (
@@ -81,7 +81,7 @@ export default async function SeatPage({ params, searchParams }: { params: Promi
                 </ul>
               )}
               <p><b>{chosen.name}</b> <span className="badge">{chosen.badge}</span></p>
-              <Suspense key={chosen.seq} fallback={READING}><Past org={org} seat={seat.id} who={chosen} /></Suspense>
+              <Suspense key={chosen.seq} fallback={READING}><Past org={org} seat={seat.id} who={chosen} wallet={wallet} /></Suspense>
             </section>
           )}
         </div>
@@ -124,9 +124,9 @@ const READING = <p className="muted">Reading the card activity</p>;
 const MOST = 20;
 type View = Promise<CardView | null>;
 
-async function Activity({ view, csv }: { view: View; csv: string }) {
+async function Activity({ view, csv, of }: { view: View; csv: string; of: Of }) {
   const card = await view;
-  return card ? <Purchases view={card} csv={csv} /> : <p className="bad">The card activity could not be read. Reload in a moment.</p>;
+  return card ? <Purchases view={card} csv={csv} of={of} /> : <p className="bad">The card activity could not be read. Reload in a moment.</p>;
 }
 async function Repeats({ view, mayStop }: { view: View; mayStop: boolean }) {
   const list = Repeating({ views: [await view], mayStop });
@@ -141,7 +141,7 @@ async function Freeze({ view, org, seat }: { view: View; org: string; seat: numb
   return card && !card.left && !card.switchingOn && <FreezeButton org={org} seat={seat} frozen={card.frozen && card.frozenBy !== "holder"} />;
 }
 /** What someone who left bought, for those above the seat. */
-async function Past({ org, seat, who }: { org: string; seat: number; who: Earlier }) {
+async function Past({ org, seat, who, wallet }: { org: string; seat: number; who: Earlier; wallet: string }) {
   const cards = await getPast(org, seat, who.seq).catch(() => null);
   if (!cards) return <p className="bad">Their card activity could not be read. Reload in a moment.</p>;
   if (!cards.length) return <p className="muted">They had no virtual card in this seat.</p>;
@@ -150,7 +150,7 @@ async function Past({ org, seat, who }: { org: string; seat: number; who: Earlie
       {cards.map((view) => (
         <div className="past" key={view.card.id}>
           <p className="muted">Virtual card •••• {view.card.last4 ?? "••••"}, {view.card.frozen ? "frozen" : "not frozen"}. {view.card.balance === null ? "What is left on it is not known." : `${dollars(toUnits(view.card.balance) ?? 0n)} is left on it. We cannot move it back.`}</p>
-          <Purchases view={view} />
+          <Purchases view={view} of={{ org, seat, seq: who.seq, wallet, change: true }} />
         </div>
       ))}
       <Repeating views={cards} mayStop />

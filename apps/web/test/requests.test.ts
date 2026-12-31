@@ -66,3 +66,12 @@ test("a company that seats someone many times cannot hide their real seat from t
   assert.deepEqual(check.toList(seats, "real"), [{ org: "real", id: 1 }]);
   assert.deepEqual(check.toList(seats, "none"), []);
 });
+
+test("one company cannot fill the disk with receipts, and deleting one gives the room back", () => {
+  const MB = 1024 * 1024, add = (id: string, org = "one") => db.reserveReceipt({ id, org, card: "c", purchase: id, added_by: "w", type: "pdf", size: 5 * MB });
+  for (let i = 0; i < 100; i++) assert.equal(add(`r${i}`), true);
+  assert.equal(add("more"), "full");
+  assert.equal(add("other", "two"), true);
+  db.dropReceipt("r0");
+  assert.equal(add("more"), true);
+});

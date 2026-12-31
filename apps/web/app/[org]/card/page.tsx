@@ -64,7 +64,7 @@ export default async function MyCard({ params, searchParams }: { params: Promise
           )}
           {card?.frozen && <p className="notice">{card.frozenBy === "above" ? "Someone above you froze this card. Ask them to unfreeze it." : "This card is frozen. New payments are blocked and it cannot be loaded."}</p>}
           {!seat.open && <p className="notice">A seat above you, or yours, is closed. You cannot load until it is reopened.</p>}
-          {view?.card && <section className="panel"><h2>Card activity</h2><Purchases view={view} csv={`/${org}/seats/${seat.id}/activity.csv`} /></section>}
+          {view?.card && <section className="panel"><h2>Card activity</h2><Purchases view={view} csv={`/${org}/seats/${seat.id}/activity.csv`} of={{ org, seat: seat.id, seq: seat.holderSeq, wallet, change: true }} /></section>}
         </div>
         {(card || shown.length > 0) && <aside>
           {card && (

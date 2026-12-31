@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, describe, test } from "node:test";
 import { kit } from "../card-service/modules.ts";
@@ -231,6 +231,65 @@ describe("web, one after another", () => {
     const mine = await page("Sam", `/${org}/seats/2/activity.csv`);
     assert.match(mine.text, /Uber Trip/);
     assert.equal(mine.headers.get("cache-control"), "no-store");
+  });
+
+  test("notes and receipts follow the rights of the purchase list, and a receipt is what its first bytes say", async () => {
+    const which = async (who: string, seat: number, past = "") => {
+      const view = await (await fetch(`${north.local.api}/orgs/${org}/seats/${seat}/card${past}`, { headers: { authorization: `Bearer ${tokens[who]}` } })).json();
+      const { card, purchases } = view.cards?.[0] ?? view;
+      return { org, seat, seq: 1, card: card.id, purchase: purchases.rows.find((r: any) => r.status === "success" && r.amountUsd.startsWith("-")).id };
+    };
+    const note = async (who: string | null, w: object, text = "Taxi", category = "Travel") => (await act(who, "saveNote", [w, text, category])).answer;
+    const file = (who: string | null, w: any, method = "GET", body?: Uint8Array<ArrayBuffer>, from: Record<string, string> = { "sec-fetch-site": "same-origin" }) =>
+      fetch(`${site}/${w.org}/seats/${w.seat}/receipt?${new URLSearchParams({ seq: w.seq, card: w.card, purchase: w.purchase })}`, { method, body, headers: { ...headers(who), ...from } });
+    const bytes = (text: string, size = 100) => { const b = Buffer.alloc(size); b.write(text, "latin1"); return new Uint8Array(b); };
+    const png = bytes("\x89PNG\r\n\x1a\n");
+    const sam = await which("Sam", 2), tomasz = await which("Tomasz", 5);
+
+    for (const who of ["Stranger", "Dario", "Ines", "Maya", "Priya", null]) {
+      assert.ok((await note(who, sam)).error, `${who} writes a note`);
+      const sent = await file(who, sam, "POST", png);
+      assert.ok(sent.status >= 400 && sent.status < 500, `${who} sends a file: ${sent.status}`);
+    }
+    // Somebody else's purchase, named as if it were on one's own card or in one's own seat.
+    for (const w of [{ ...sam, purchase: tomasz.purchase }, { ...sam, card: tomasz.card, purchase: tomasz.purchase }, { ...tomasz, seat: 2 }, { ...sam, seq: 2 }, { ...sam, seq: 0 }, { ...sam, seat: "2" }, { ...sam, card: null }]) {
+      assert.ok((await note("Sam", w)).error, JSON.stringify(w));
+    }
+    assert.ok((await note("Sam", sam, "x", "Not on the list")).error);
+    assert.equal(rows("select count(*) as n from bought")[0].n + rows("select count(*) as n from receipt")[0].n, 0);
+
+    assert.equal((await note("Sam", sam, "<b>=Taxi</b> to a client")).error, undefined);
+    assert.match((await page("Maya", `/${org}/seats/2`)).text, /&lt;b&gt;=Taxi/);
+    assert.match((await page("Sam", `/${org}/seats/2/activity.csv`)).text, /"Travel","<b>=Taxi<\/b> to a client",""/);
+
+    for (const from of [{ "sec-fetch-site": "cross-site" }, {}] as Record<string, string>[]) assert.equal((await file("Sam", sam, "POST", png, from)).status, 403);
+    for (const bad of ["<html><script>", "GIF89a", "RIFF1234WAVE", ""]) assert.equal((await file("Sam", sam, "POST", bytes(bad))).status, 415, bad);
+    assert.equal((await file("Sam", sam, "POST", bytes("%PDF-", 5 * 1024 * 1024 + 1))).status, 413);
+    assert.equal((await file("Sam", sam, "POST", bytes("%PDF-", 12 * 1024 * 1024))).status, 413);
+    const two = await Promise.all([file("Sam", sam, "POST", png), file("Sam", sam, "POST", png)]);
+    assert.deepEqual(two.map((r) => r.status).sort(), [201, 409]);
+    const folder = `${north.env.NENOS_WEB_DB}-receipts`, names = readdirSync(folder);
+    assert.equal(names.length, 1);
+    assert.equal(statSync(`${folder}/${names[0]}`).mode & 0o777, 0o600);
+    assert.equal(statSync(folder).mode & 0o777, 0o700);
+
+    for (const who of ["Sam", "Maya", "Priya"]) {
+      const got = await file(who, sam, "GET", undefined, {});
+      assert.deepEqual(new Uint8Array(await got.arrayBuffer()), png, who);
+      assert.match(got.headers.get("content-disposition")!, /^attachment; filename="receipt-\d{4}-\d\d-\d\d\.png"$/);
+      assert.deepEqual([got.headers.get("x-content-type-options"), got.headers.get("cache-control"), got.headers.get("content-type")], ["nosniff", "no-store", "image/png"]);
+    }
+    for (const who of ["Stranger", "Dario", "Ines", null]) assert.ok((await file(who, sam)).status >= 400, `${who} reads it`);
+    for (const who of ["Maya", "Dario"]) assert.ok((await file(who, sam, "DELETE")).status >= 400, `${who} deletes it`);
+    assert.equal((await file("Sam", sam, "DELETE")).status, 200);
+    assert.equal(readdirSync(folder).length, 0);
+    assert.equal((await file("Sam", sam)).status, 404);
+
+    // Dario has left the seat: those above go on, and Dario does not.
+    const dario = await which("Priya", 3, "/1");
+    assert.ok((await note("Dario", dario)).error);
+    assert.equal((await note("Priya", dario, "Design tool", "Software")).error, undefined);
+    assert.equal((await file("Priya", dario, "POST", png)).status, 201);
   });
 
   test("a removal does not end while the card of an earlier person in the seat still works", async () => {

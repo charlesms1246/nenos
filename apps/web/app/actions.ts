@@ -3,7 +3,9 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { isAddress } from "@solana/kit";
 import { approverOf, belongs, forgetCompany, getCompany, isAbove, rpc, short, type Company } from "../lib/company.ts";
-import { cleanName, finishRemoval, getRemoval, getRequest, requestDeclined, requestSigned, savePerson, saveRemoval, saveAnswer, saveDraft, saveRequest, saveTitle, useDraft } from "../lib/db.ts";
+import { cleanName, finishRemoval, getRemoval, getRequest, requestDeclined, requestSigned, saveBought, savePerson, saveRemoval, saveAnswer, saveDraft, saveRequest, saveTitle, useDraft } from "../lib/db.ts";
+import { findBought, type Which } from "../lib/bought.ts";
+import { CATEGORIES } from "../lib/categories.ts";
 import { checkToSign, startCheck } from "../lib/check.ts";
 import { whoPlaced } from "../lib/history.ts";
 import { demoOn } from "../lib/demo.ts";
@@ -243,5 +245,14 @@ export const endRemoval = async (org: string, seatId: number, seq: number) => re
   const problem = await closeCards(all);
   if (problem) throw new Refused(problem);
   for (const r of all) finishRemoval(org, r.seat, r.seq);
+  return null;
+});
+
+// ---- what people keep with a purchase
+export const saveNote = async (which: Which, note: string, category: string) => result(async () => {
+  if (category !== "" && !CATEGORIES.some((c) => c === category)) throw new Refused("Choose a category from the list.");
+  const { mayChange } = await findBought(which);
+  if (!mayChange) throw new Refused("Only the person whose card this is can change it.");
+  saveBought(which, note, category);
   return null;
 });
