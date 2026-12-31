@@ -56,7 +56,9 @@ export async function demoStep(org: string): Promise<number | null> {
 
 /** Why a made-up person sees nothing of their company. Null for everyone who has a seat, and for real people. */
 export async function whySeatless(wallet: string): Promise<string | null> {
-  const person = demoOn() && getMadeUp(wallet), company = person && await getCompany(person.org);
+  const person = demoOn() ? getMadeUp(wallet) : undefined;
+  if (!person?.org || !person.name) return null;
+  const company = await getCompany(person.org);
   if (!company || belongs(company, wallet)) return null;
   const name = person.name.split(" ")[0];
   return getNames(person.org).wallets.has(wallet) ? `${name} was removed and sees nothing of this company any more.` : `${name} has no seat yet. Act as Priya and put ${name} in one.`;

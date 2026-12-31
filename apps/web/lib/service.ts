@@ -81,7 +81,15 @@ export type LeaverCard =
 export const getLeaver = (org: string, seat: number, seq: number) => callService<{ holder: string | null; holderSeq: number | null; cards: LeaverCard[] }>("GET", `/orgs/${org}/seats/${seat}/removal/${seq}`);
 
 export type LoadState = "quoted" | "sent" | "landed" | "switching" | "completed" | "owed" | "returned" | "dropped";
-export interface Load { id: string; org: string; seat: number; kind: string; onCard: string; total: string; state: LoadState; signature: string | null }
+export interface Load { id: string; org: string; seat: number; kind: string; onCard: string; total: string; state: LoadState; signature: string | null; /** Of the person who signed last. */ signerSeat: number }
+/** For the person whose card it is, and for whoever signed. */
+export const STATES: Record<LoadState, string> = {
+  quoted: "not taken by Solana. Nothing was paid, and it can be asked for again", sent: "sending", landed: "on its way", switching: "card is switching on", completed: "on the card",
+  owed: "failed, being returned to the company account", returned: "failed, returned to the company account. It can be loaded again", dropped: "not made",
+};
+/** How long a page looks again by itself when it is not known what became of a load. */
+export const FOLLOW = 10 * 60_000;
+export const MOVING: LoadState[] = ["sent", "landed", "switching", "owed"];
 export const getLoad = (id: string) => callService<Load>("GET", `/loads/${id}`);
 
 export type LoadAnswer =

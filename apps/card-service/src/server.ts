@@ -108,7 +108,7 @@ async function read(req: IncomingMessage): Promise<Buffer> {
 
 const base64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
 const showLoad = (r: LoadRequest) => ({
-  id: r.id, org: r.org, seat: r.seat, kind: r.kind, onCard: fromBase(r.onCard), total: fromBase(r.total), state: r.state, signature: r.signature,
+  id: r.id, org: r.org, seat: r.seat, kind: r.kind, onCard: fromBase(r.onCard), total: fromBase(r.total), state: r.state, signature: r.signature, signerSeat: r.signerSeat,
 });
 
 export function createService(d: {

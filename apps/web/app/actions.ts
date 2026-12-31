@@ -17,7 +17,7 @@ import { toUnits } from "../lib/money.ts";
 import { lookSoon, pushKey, tellWhenOver } from "../lib/notices.ts";
 import { goodAddress } from "../lib/push.ts";
 import { closeCards, removedInside, stillSits } from "../lib/removal.ts";
-import { callService, COOKIE, PUSH_COOKIE, getSession, ServiceError, getCard, type Load, type LoadAnswer } from "../lib/service.ts";
+import { callService, COOKIE, PUSH_COOKIE, getSession, ServiceError, getCard, getLoad, type Load, type LoadAnswer } from "../lib/service.ts";
 import { noteEndedNow, waitingFor } from "../lib/viewer.ts";
 
 type Result<T> = { ok: T; error?: undefined } | { ok?: undefined; error: string };
@@ -99,11 +99,25 @@ async function askForLoad(company: Company, input: LoadInput) {
 export const startLoad = async (input: LoadInput) => result(async () => askForLoad((await member(input.org)).company, input));
 
 export const submitLoad = async (id: string, tx: string) => result(async () => {
-  const load = await callService<Load>("POST", `/loads/${uuid(id)}/submit`, { tx });
-  requestSigned(id);
-  tellWhenOver(id);
+  const load = await callService<Load>("POST", `/loads/${uuid(id)}/submit`, { tx }).catch(async (error) => {
+    // The answer may be lost although the load was sent.
+    const sent = await sentLoad(id);
+    if (!sent) throw error;
+    return sent;
+  });
+  await noteSigned(load);
   return load;
 });
+/** Only reads. Null when it was not sent, or when that is not known. */
+async function sentLoad(id: string) {
+  const load = await getLoad(uuid(id)).catch(() => null);
+  return load && load.state !== "quoted" && load.state !== "dropped" ? load : null;
+}
+async function noteSigned(load: Load) {
+  const company = await getCompany(load.org).catch(() => null);
+  requestSigned(load.id, company?.seats[load.signerSeat]?.holder ?? null);
+  tellWhenOver(load.id);
+}
 
 /** The request as it was asked, so the approver cannot be shown one thing and sign another. */
 async function toApprove(id: string) {
@@ -117,8 +131,13 @@ export const startApproval = async (id: string) => result(async () => {
   const { row, company } = await toApprove(id);
   const answer = await callService<LoadAnswer>("POST", "/loads", {
     id, org: row.org, seat: row.seat, onCard: row.on_card, ...(row.card_type && { newCard: { type: row.card_type, ...(row.phone && { phone: row.phone }) } }),
+  }).catch(async (error) => {
+    const sent = await sentLoad(id);
+    if (!sent) throw error;
+    await noteSigned(sent);
+    return { status: "sent" as const };
   });
-  if (answer.status === "sign") return answer;
+  if (answer.status !== "approval") return answer;
   throw new Refused(`This now needs ${approverOf(company, row.seat, toUnits(answer.total) ?? 0n)?.person ?? "someone above you"}. Reload the page.`);
 });
 export const decline = async (id: string) => result(async () => {

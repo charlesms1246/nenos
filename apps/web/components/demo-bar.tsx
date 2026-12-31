@@ -56,6 +56,9 @@ export function DemoBar({ wallet, madeUp, at }: {
     void fetch(`/demo/step?org=${org}`).then((r) => (r.ok ? r.json() : null), () => null).then((answer) => { if (answer && !old) setStep(answer.step); });
     return () => { old = true; };
   }, [org, open, path, at]);
+  // Not there while the card is frozen, for example.
+  const [form, setForm] = useState(false);
+  useEffect(() => setForm(!!document.getElementById("load")), [demo, path, at]);
   // Signed out, the first page offers to go on.
   if (!wallet || demo === undefined || (!demo && !madeUp)) return null;
   // Another tab: the browser is signed in, but the keys are only in the tab where the trial began.
@@ -105,7 +108,7 @@ export function DemoBar({ wallet, madeUp, at }: {
           <div className="step">
             <p role="status">{now.text}</p>
             {actor && !there && <button className="button" disabled={busy !== ""} onClick={() => go(actor, now.at)}>{actor === me ? now.go : `${now.go} as ${now.as}`}</button>}
-            {there && now.at === "/card" && <a className="link" href="#load">Go to the amount</a>}
+            {there && form && now.at === "/card" && <a className="link" href="#load">Go to the amount</a>}
             {step === STEPS.length - 1 && <Link className="link" href="/proof">See what was tested</Link>}
             <button className="link" onClick={() => show(false)}>Close the steps</button>
           </div>

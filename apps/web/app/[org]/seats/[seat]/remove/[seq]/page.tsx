@@ -61,6 +61,7 @@ export default async function Remove({ params }: { params: Promise<{ org: string
           {removal ? <Cards cards={cards} company={company} /> : (
             <>
               <p>{name} can no longer load, and every virtual card they have in seats below you is frozen. This comes first, so that no load can land on a card after it is frozen.</p>
+              <p>Payments on these cards may stop. <a href="#stops">See the list below</a>.</p>
               <RemovalButton org={org} wallet={wallet} seat={seat.id} stopped={false} />
             </>
           )}
@@ -82,7 +83,7 @@ export default async function Remove({ params }: { params: Promise<{ org: string
           )}
         </li>
       </ol>
-      <section className="panel">
+      <section className="panel" id="stops">
         <h2>Payments that may stop</h2>
         <Suspense fallback={<p className="muted">Reading what was bought</p>}><MayStop org={org} places={places} /></Suspense>
       </section>

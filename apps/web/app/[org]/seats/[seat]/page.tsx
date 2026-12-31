@@ -73,7 +73,7 @@ export default async function SeatPage({ params, searchParams }: { params: Promi
           <section className="panel">
             <h2>Card activity</h2>
             {!seesCard ? <p className="muted">Only this person and the managers above them can see purchases.</p>
-              : seat.leaving ? <Suspense fallback={READING}><LeaversCard org={org} seat={seat.id} seq={seat.holderSeq} above={above} /></Suspense>
+              : seat.leaving ? <Suspense fallback={READING}><LeaversCard org={org} seat={seat.id} seq={seat.holderSeq} shown={above || isOwner} self={seat.holder === wallet} /></Suspense>
               : <Suspense fallback={READING}><Activity view={view!} csv={`/${org}/seats/${seat.id}/activity.csv`} of={{ org, seat: seat.id, seq: seat.holderSeq, wallet, change: seat.holder === wallet }} /></Suspense>}
           </section>
           {(above || isOwner) && <Suspense><Repeats view={view!} mayStop={seat.leaving || seat.until !== null} /></Suspense>}
@@ -134,9 +134,9 @@ async function Activity({ view, csv, of }: { view: View; csv: string; of: Of }) 
   return card ? <Purchases view={card} csv={csv} of={of} /> : <p className="bad">The card activity could not be read. Reload in a moment.</p>;
 }
 /** While someone is being removed, their card no longer counts as the seat's card. */
-async function LeaversCard({ org, seat, seq, above }: { org: string; seat: number; seq: number; above: boolean }) {
-  const removal = above ? getRemoval(org, seat, seq) : undefined;
-  if (!removal) return <p className="muted">This person is being removed, so their card is not shown here.</p>;
+async function LeaversCard({ org, seat, seq, shown, self }: { org: string; seat: number; seq: number; shown: boolean; self: boolean }) {
+  const removal = shown ? getRemoval(org, seat, seq) : undefined;
+  if (!removal) return <p className="muted">{self ? "You are being removed from this seat, so your card is not shown here." : "This person is being removed, so their card is not shown here."}</p>;
   const cards = (await cardsOf([removal])).filter((c) => c.seat === seat);
   const state = cards.some((c) => c.state === "unknown") ? "could not be read" : cards.some((c) => c.state !== "frozen") ? "can still be used. We keep trying to freeze it" : "is frozen";
   return <p className="muted">{cards.length ? `The card of ${removal.name} ${state}. Their purchases are listed here once the seat is empty.` : `${removal.name} has no virtual card in this seat.`}</p>;

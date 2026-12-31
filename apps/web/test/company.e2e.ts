@@ -97,7 +97,7 @@ test("a company from nothing, with the at-risk figure right at each step", { tim
   const payment = (await local.fake.control("/state")).payments.find((p: { amount_usd: number }) => p.amount_usd === 33);
   await local.fake.control(`/payments/${payment.id}`, { outcome: "failed" });
   await member.getByRole("button", { name: "Sign and load" }).click();
-  await member.getByText("failed, returned to the company account. You can load again").waitFor(CHANGE);
+  await member.getByText("failed, returned to the company account. It can be loaded again").waitFor(CHANGE);
   await on.shoot(member, "failed-load");
   assert.deepEqual(await riskOf(lead), settled);
 

@@ -126,6 +126,12 @@ describe("people", { concurrency: true }, () => {
     assert.equal(await guard.getByText("Sales lead").count(), 0);
     await maya.goto(card());
     await maya.getByText("You are being removed from this seat").waitFor();
+    await maya.goto(on.seat(1));
+    await maya.getByText("You are being removed from this seat, so your card is not shown here.").waitFor();
+    const owner = await on.openAs("Owner");
+    await owner.goto(on.seat(1));
+    await owner.getByText("The card of Maya Lindqvist is frozen.").waitFor();
+    await owner.context().close();
     await maya.goto(`${on.site}/${on.north.org}/approvals`);
     assert.equal(await maya.getByRole("button", { name: "See the full price" }).count(), 0);
 
@@ -137,7 +143,7 @@ describe("people", { concurrency: true }, () => {
     await moved.getByRole("button", { name: "See the full price" }).click();
     await moved.getByRole("button", { name: "Sign and load" }).click();
     await moved.waitFor({ state: "detached" });
-    await priya.getByText(/^Signed\. \$\d+\.00 is on (its way to )?Sam Okoye’s card\.$/).waitFor(); // it does not just vanish
+    await priya.getByText(/^Sam Okoye \(Sales rep\): (sending|on its way|on the card)$/).waitFor(); // it does not just vanish
     await sam.goto(card());
     await sam.locator("aside .figure", { hasText: "$201.15" }).waitFor(CHANGE);
 

@@ -24,7 +24,7 @@ const open = () => {
     ) strict;
     create table if not exists request (
       id text primary key, org text not null, seat integer not null, seq integer not null, needs_approval integer not null,
-      on_card text not null, total text not null, card_type text, phone text, created_at integer not null, declined_by text
+      on_card text not null, total text not null, card_type text, phone text, created_at integer not null, declined_by text, signed_by text, signed_at integer
     ) strict;
     create table if not exists removal (
       org text not null, seat integer not null, seq integer not null, wallet text not null, name text not null,
@@ -56,7 +56,9 @@ const open = () => {
       ends integer not null, wallet text, name text, unique (org, seat)
     ) strict;
   `);
-  // For databases made before this column.
+  // For databases made before these columns.
+  for (const column of ["signed_by text", "signed_at integer"]) if (!db.prepare("select 1 from pragma_table_info('request') where name = ?").get(column.split(" ")[0])) db.exec(`alter table request add column ${column}`);
+  for (const column of ["org", "name"]) if (!db.prepare("select 1 from pragma_table_info('made_up') where name = ?").get(column)) db.exec(`alter table made_up add column ${column} text`);
   if (!db.prepare("select 1 from pragma_table_info('removal') where name = 'ended'").get()) db.exec("alter table removal add column ended integer not null default 0");
   const forget = () => {
     db.prepare("update request set phone = null where phone is not null and created_at < ?").run(Date.now() - WAIT);
@@ -101,10 +103,12 @@ export const savePlacer = (org: string, seat: number, seq: number, by: string) =
 export interface LoadRow {
   id: string; org: string; seat: number; seq: number; needs_approval: number; on_card: string; total: string;
   card_type: "standard" | "online" | null; phone: string | null; created_at: number; declined_by: string | null;
+  /** Who signed it, and when. Null while it waits. */
+  signed_by: string | null; signed_at: number | null;
 }
 /** False when this id already belongs to a different request. */
-export const saveRequest = (r: Omit<LoadRow, "declined_by">) =>
-  db().prepare(`insert into request values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null) on conflict (id) do update
+export const saveRequest = (r: Omit<LoadRow, "declined_by" | "signed_by" | "signed_at">) =>
+  db().prepare(`insert into request (id, org, seat, seq, needs_approval, on_card, total, card_type, phone, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (id) do update
     set needs_approval = excluded.needs_approval, total = excluded.total, phone = excluded.phone
     where org = excluded.org and seat = excluded.seat and seq = excluded.seq and on_card = excluded.on_card and card_type is excluded.card_type and declined_by is null`)
     .run(r.id, r.org, r.seat, r.seq, r.needs_approval, r.on_card, r.total, r.card_type, r.phone, r.created_at).changes === 1;
@@ -113,7 +117,12 @@ export const getRequests = (org: string, seat: number, seq: number, count = 5) =
   db().prepare("select * from request where org = ? and seat = ? and seq = ? order by created_at desc limit ?").all(org, seat, seq, count) as unknown as LoadRow[];
 export const getWaiting = (org: string) =>
   db().prepare("select * from request where org = ? and needs_approval = 1 and declined_by is null and created_at > ? order by created_at").all(org, Date.now() - WAIT) as unknown as LoadRow[];
-export const requestSigned = (id: string) => db().prepare("update request set needs_approval = 0, phone = null where id = ?").run(id);
+/** The first signer counts. */
+export const requestSigned = (id: string, by: string | null) =>
+  db().prepare("update request set needs_approval = 0, phone = null, signed_by = coalesce(signed_by, ?), signed_at = coalesce(signed_at, ?) where id = ?").run(by, Date.now(), id);
+/** What this wallet signed in the last hour, newest first. */
+export const getSigned = (org: string, by: string) =>
+  db().prepare("select * from request where org = ? and signed_by = ? and signed_at > ? order by signed_at desc, rowid desc").all(org, by, Date.now() - 3_600_000) as unknown as LoadRow[];
 export const requestDeclined = (id: string, by: string) => db().prepare("update request set declined_by = ?, phone = null where id = ? and needs_approval = 1").run(by, id);
 
 export interface Removal { org: string; seat: number; seq: number; wallet: string; name: string; started_at: number; done_at: number | null; /** 1 when their time ran out, 0 when someone removed them. */ ended: number }
@@ -164,11 +173,11 @@ export function saveAnswer(key: string, ends: number, a: IdAnswer): boolean {
 export interface Demo { org: string; manager: string; next: string; loaded: string }
 export function saveDemo(d: Demo, people: { address: string; name: string }[]) {
   db().prepare("insert into demo values (?, ?, ?, ?, ?)").run(d.org, Date.now(), d.manager, d.next, d.loaded);
-  for (const p of people) db().prepare("insert or ignore into made_up values (?, ?, ?)").run(p.address, d.org, p.name);
+  for (const p of people) db().prepare("insert or ignore into made_up (wallet, org, name) values (?, ?, ?)").run(p.address, d.org, p.name);
 }
 export const getDemo = (org: string) => db().prepare("select org, manager, next, loaded from demo where org = ?").get(org) as Demo | undefined;
 /** One of the people we made up. A real person can sit in a made-up company too, with a wallet of their own. */
-export const getMadeUp = (wallet: string) => db().prepare("select org, name from made_up where wallet = ?").get(wallet) as { org: string; name: string } | undefined;
+export const getMadeUp = (wallet: string) => db().prepare("select org, name from made_up where wallet = ?").get(wallet) as { org: string | null; name: string | null } | undefined;
 export const isDemoWallet = (wallet: string) => !!getMadeUp(wallet);
 
 // ---- what people keep with a purchase

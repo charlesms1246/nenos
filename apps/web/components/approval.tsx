@@ -9,7 +9,7 @@ import { Price, TRUST, type Quote } from "./load.tsx";
 import { useLive } from "../lib/live.ts";
 
 /** One request. The price is asked for again here, and the same request id is signed. */
-export function Approval({ org, id, wallet, total, limits }: { org: string; id: string; wallet: string; total: string; limits: Limit[] }) {
+export function Approval({ id, wallet, total, limits }: { id: string; wallet: string; total: string; limits: Limit[] }) {
   const router = useRouter();
   const [quote, setQuote] = useState<Quote | null>(null);
   const live = useLive();
@@ -30,17 +30,15 @@ export function Approval({ org, id, wallet, total, limits }: { org: string; id: 
   }
   const price = () => run("Getting the price", async () => {
     const answer = await startApproval(id);
-    if (answer.ok) setQuote(answer.ok);
+    if (answer.ok?.status === "sent") router.refresh(); // signed before, and the page lists it as such
+    else if (answer.ok) setQuote(answer.ok);
     return answer;
   });
   const sign = () => run("Waiting for your wallet", async () => {
     const tx = await signTransaction(wallet, quote!.tx);
     setStep("Sending");
     const answer = await submitLoad(id, tx);
-    if (answer.error === undefined) {
-      router.replace(`/${org}/approvals?signed=${id}`); // this request is about to leave the page, so the page says what happened
-      router.refresh(); // the parts around the page do not follow by themselves
-    }
+    if (answer.error === undefined) router.refresh(); // it moves to the loads this person signed
     return answer;
   });
   const refuse = () => run("Declining", async () => {

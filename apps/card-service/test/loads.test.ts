@@ -93,6 +93,15 @@ test("an empty float shows the debt, and it clears once the float is refilled", 
   assert.equal(await vault(), "3000");
 });
 
+test("a request that nobody signed in time stays too old, and is never called on its way", async () => {
+  await c.card();
+  await prepare("r1");
+  await c.pass(24 * 3600);
+  for (let i = 0; i < 2; i++) await assert.rejects(prepare("r1"), /too old/);
+  assert.equal(state("r1"), "dropped");
+  assert.equal(await vault(), "3000");
+});
+
 test("an expired payment that we did pay stays open and a person is told", async () => {
   await c.card();
   await c.fake.control("/next", { outcome: "expired" });

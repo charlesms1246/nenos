@@ -11,18 +11,13 @@ import { getRequests, WAIT, type LoadRow } from "../../../lib/db.ts";
 import { demoOn } from "../../../lib/demo.ts";
 import { lastDayText } from "../../../lib/last-day.ts";
 import { dollars, toUnits } from "../../../lib/money.ts";
-import { getCard, getLoad, type Load, type LoadState } from "../../../lib/service.ts";
+import { getCard, FOLLOW, getLoad, MOVING, STATES, type Load } from "../../../lib/service.ts";
 import { getViewer } from "../../../lib/viewer.ts";
 
 export const metadata: Metadata = { title: "My card" };
 
-const STATES: Record<LoadState, string> = {
-  quoted: "not taken by Solana. Nothing was paid, and you can ask again", sent: "sending", landed: "on its way", switching: "card is switching on", completed: "on the card",
-  owed: "failed, being returned to the company account", returned: "failed, returned to the company account. You can load again", dropped: "not made",
-};
 /** Set when the site runs on a public test cluster. A local node has no page on the explorer. */
 const CLUSTER = process.env.SOLANA_CLUSTER === "devnet" ? "devnet" : null;
-const MOVING: LoadState[] = ["sent", "landed", "switching", "owed"];
 
 function stateOf(company: Company, r: LoadRow & { load: Load | null }) {
   if (!r.needs_approval) return STATES[r.load!.state];
@@ -52,7 +47,7 @@ export default async function MyCard({ params, searchParams }: { params: Promise
         {mine.length > 1 && <p>{mine.filter((s) => s.id !== seat.id).map((s) => <Link key={s.id} href={`/${org}/card?seat=${s.id}`}>Switch to {s.title}</Link>)}</p>}
       </div>
       {!view && <p className="notice">The card service did not answer, so your card cannot be shown. Reload in a moment.</p>}
-      {rows.some((r) => r.load && MOVING.includes(r.load.state)) && <Watch />}
+      {rows.some((r) => (r.load ? MOVING.includes(r.load.state) : !r.needs_approval && (r.signed_at ?? r.created_at) > Date.now() - FOLLOW)) && <Watch />}
 
       <div className="split card-page">
         <div className="stack">

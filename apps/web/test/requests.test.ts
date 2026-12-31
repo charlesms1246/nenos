@@ -10,7 +10,21 @@ test("a request id cannot be taken over by another company, seat, person or amou
   assert.ok(db.saveRequest(row));
   assert.ok(db.saveRequest({ ...row, total: "53" }), "a retry may bring a new price");
   for (const other of [{ org: "two" }, { seat: 2 }, { seq: 2 }, { on_card: "500" }, { card_type: "online" as const }]) assert.equal(db.saveRequest({ ...row, ...other, phone: null }), false);
-  assert.deepEqual({ ...db.getRequest("a") }, { ...row, total: "53", declined_by: null });
+  assert.deepEqual({ ...db.getRequest("a") }, { ...row, total: "53", declined_by: null, signed_by: null, signed_at: null });
+});
+
+test("what someone signed is listed for them for an hour, newest first, and the first signer counts", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  for (const id of ["s1", "s2"]) {
+    db.saveRequest({ ...row, id, org: "signed" });
+    db.requestSigned(id, "maya");
+    t.mock.timers.tick(1000);
+  }
+  db.requestSigned("s1", "priya");
+  assert.deepEqual(db.getSigned("signed", "maya").map((r) => r.id), ["s2", "s1"]);
+  assert.deepEqual([db.getSigned("signed", "priya"), db.getSigned("other", "maya"), db.getWaiting("signed")], [[], [], []]);
+  t.mock.timers.tick(3_600_000);
+  assert.deepEqual(db.getSigned("signed", "maya"), []);
 });
 
 test("a declined request cannot come back, and its phone number is gone", () => {

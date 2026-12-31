@@ -58,6 +58,8 @@ function refuseOverLimit(path: Seat[], total: bigint, month: number) {
   }
 }
 
+const TOO_OLD = "This request is too old. Start a new one.", ON_ITS_WAY = "This load is already on its way.";
+
 export class Loads {
   #d: Deps;
   #now: () => number;
@@ -82,7 +84,8 @@ export class Loads {
     if (old && (old.org !== input.org || old.seat !== input.seat || old.onCard !== input.onCard || (old.kind === "card") !== !!input.newCard || (input.newCard && old.cardType !== input.newCard.type))) {
       throw new Refused("This request was already used for something else.");
     }
-    if (old && old.state !== "quoted") throw new Refused("This load is already on its way.");
+    if (old?.state === "dropped") throw new Refused(TOO_OLD);
+    if (old && old.state !== "quoted") throw new Refused(ON_ITS_WAY);
 
     const org = await chain.org(input.org);
     if (!org || input.seat >= org.nextSeat) throw new Refused("There is no such seat.", 404);
@@ -123,12 +126,11 @@ export class Loads {
     try {
       checkPayment(payment, q, card?.id ?? null, partnerFeeBps);
     } catch (e) {
-      if (old) await this.#drop(old);
-      throw e;
+      const refused = old && await this.#drop(old);
+      throw payment.status === "expired" && refused ? refused : e;
     }
     if (payment.expiresAt! - this.#now() < MIN_PAYMENT_LEFT) {
-      if (old) await this.#drop(old);
-      throw new Refused("This request is too old. Start a new one.");
+      throw (old && await this.#drop(old)) ?? new Refused(TOO_OLD);
     }
     const total = payment.payAmount!;
     refuseOverLimit(path, total, monthOf(this.#now()));
@@ -144,7 +146,7 @@ export class Loads {
     });
     const signing = { tx, lastValidHeight: lifetime.lastValidBlockHeight, signerSeat: path[place]!.seatId, holder: target.holder };
     if (old) {
-      if (!store.move(old.id, "quoted", "quoted", signing)) throw new Refused("This load is already on its way.");
+      if (!store.move(old.id, "quoted", "quoted", signing)) throw new Refused(ON_ITS_WAY);
     } else {
       store.addRequest({
         id: input.id, org: input.org, seat: input.seat, holderSeq: target.holderSeq, kind: input.newCard ? "card" : "topup",
@@ -174,7 +176,7 @@ export class Loads {
     if (path[0]!.holderSeq !== r.holderSeq || path[0]!.holder !== r.holder) throw new Refused("The person in this seat has changed.");
     const payment = await vibed.payment(r.paymentId!);
     if (payment.status !== "waiting" || payment.expiresAt! - this.#now() < MIN_PAYMENT_LEFT) {
-      throw new Refused("This request is too old. Start a new one.");
+      throw new Refused(TOO_OLD);
     }
 
     // No waiting between these checks and the saved state, so nothing can slip in between.
@@ -230,10 +232,11 @@ export class Loads {
     }
   }
 
-  /** Gives up on a request, unless the chain shows that it was paid after all. */
+  /** Gives up on a request, unless the chain shows that it was paid after all. Answers with what to tell the person. */
   async #drop(r: LoadRequest) {
     const paid = await this.#d.chain.record(r.payAddress as Address);
     this.#d.store.move(r.id, "quoted", paid ? "landed" : "dropped");
+    return new Refused(paid ? ON_ITS_WAY : TOO_OLD);
   }
 
   /** Loads on chain that we have no request for, or think are unpaid. Only a restore from an old backup can cause this. */

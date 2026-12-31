@@ -208,7 +208,7 @@ async function main() {
     console.log(`Organisation   ${org}`);
     console.log(`Owner          ${orgData.owner}`);
     if (orgData.pendingOwner !== NONE) console.log(`Proposed owner ${orgData.pendingOwner} (has not accepted yet)`);
-    console.log(`Account        ${vault}`);
+    console.log(`USDC account   ${vault}`);
     console.log(`In the account ${usdc(balance)}\n`);
 
     const seats = await readSeats();
