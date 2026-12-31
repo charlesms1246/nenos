@@ -3,8 +3,11 @@ import { redirect } from "next/navigation";
 import { Shell } from "../components/shell.tsx";
 import { SignIn } from "../components/signin.tsx";
 import { SignOut } from "../components/sign-out.tsx";
-import { findOrgs, getCompany, short } from "../lib/company.ts";
+import { findPlaces, short } from "../lib/company.ts";
+import { getNames } from "../lib/db.ts";
 import { getSession } from "../lib/service.ts";
+
+const MOST = 100;
 
 export default async function Home() {
   const session = await getSession();
@@ -19,15 +22,17 @@ export default async function Home() {
       </Shell>
     );
   }
-  const orgs = await findOrgs(session.wallet);
+  const { orgs } = await findPlaces(session.wallet);
   if (orgs.length === 1) redirect(`/${orgs[0]}`);
-  const companies = (await Promise.all(orgs.map(getCompany))).filter((c) => c !== null);
+  const companies = orgs.slice(0, MOST).map((org) => ({ org, name: getNames(org).company?.name ?? short(org) }));
   return (
     <Shell>
       <div className="door">
         <h1>{companies.length ? "Your companies" : "You do not have a seat yet"}</h1>
-        {companies.length === 0 && <p>Send your wallet address to your manager so they can place you in a seat: <span className="key">{session.wallet}</span></p>}
+        {companies.length === 0 && <p>Send your wallet address to your manager so they can place you in a seat, or create a company of your own. <span className="key">{session.wallet}</span></p>}
         <ul className="plain">{companies.map((c) => <li key={c.org}><Link href={`/${c.org}`}>{c.name}</Link> <span className="muted">{short(c.org)}</span></li>)}</ul>
+        {orgs.length > MOST && <p className="muted">Only {MOST} of {orgs.length} are listed. Open another one with the link your manager gave you.</p>}
+        <Link className="button" href="/start">Create a company</Link>
         <SignOut />
       </div>
     </Shell>

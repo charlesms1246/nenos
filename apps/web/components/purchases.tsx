@@ -3,7 +3,7 @@ import { dollars, toUnits } from "../lib/money.ts";
 
 const when = (at: string) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 
-export function Purchases({ view }: { view: CardView }) {
+export function Purchases({ view, csv }: { view: CardView; csv: string }) {
   if (!view.card) return <p className="muted">There is no virtual card in this seat yet.</p>;
   const { rows, stale } = view.purchases;
   return (
@@ -26,6 +26,9 @@ export function Purchases({ view }: { view: CardView }) {
             })}
           </tbody>
         </table>
+      )}
+      {rows.length > 0 && (
+        <p><a href={csv} download>Download as CSV</a></p>
       )}
     </>
   );

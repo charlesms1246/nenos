@@ -32,7 +32,8 @@ const CARDS: [number, "standard" | "online", string, [string, string, string?][]
 ];
 const units = (dollars: number) => BigInt(dollars) * 1_000_000n;
 
-export async function startNorthwind(options: { shift?: number; fast?: boolean } = {}) {
+/** `empty` starts the system without the company, for tests that make their own. */
+export async function startNorthwind({ empty = false, ...options }: { shift?: number; fast?: boolean; empty?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "nenos-northwind-"));
   const local = await startLocal({ quiet: true, ...options });
   const stop = async () => { await local.stop(); rmSync(dir, { recursive: true, force: true }); };
@@ -45,9 +46,23 @@ export async function startNorthwind(options: { shift?: number; fast?: boolean }
     for (const { person } of SEATS) if (person) people.set(person.split(" ")[0], await generateKeyPairSigner());
     const holder = (seat: number) => people.get(SEATS[seat].person!.split(" ")[0])!;
 
-    await local.fund(owner.address, { sol: "1" });
+    const env = { CARD_SERVICE_URL: local.api, SOLANA_RPC_URL: local.rpc, NENOS_MINT: local.mint as string, NENOS_WEB_DB: database };
     const orgId = 7n;
     const [org] = await findOrgPda({ orgId });
+    // Cards and loads go through the card service, as they do for a real person.
+    const call = async (token: string | null, method: string, path: string, body?: object) => {
+      const response = await fetch(local.api + path, { method, headers: token ? { authorization: `Bearer ${token}` } : {}, body: body && JSON.stringify(body) });
+      const answer = await response.json() as any;
+      if (!response.ok) throw new Error(`${method} ${path}: ${answer.error}`);
+      return answer;
+    };
+    const login = async (who: KeyPairSigner): Promise<string> => {
+      const { message } = await call(null, "POST", "/signin/challenge", { wallet: who.address });
+      const [signed] = await who.signMessages([createSignableMessage(message)]);
+      return (await call(null, "POST", "/signin", { message, signature: Buffer.from(signed[who.address]!).toString("base64") })).token;
+    };
+    if (empty) return { local, org, owner, people, login, env, stop };
+    await local.fund(owner.address, { sol: "1" });
     const terms = (s: (typeof SEATS)[number]) => ({ limit: units(s.limit), signMax: units(s.signMax) });
     const asOwner = async (instructions: Instruction[], until: "confirmed" | "finalized") => {
       const { value } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send();
@@ -73,18 +88,6 @@ export async function startNorthwind(options: { shift?: number; fast?: boolean }
     db.saveCompany(org, "Northwind", "NWND");
     SEATS.forEach((s, i) => { db.saveTitle(org, i, s.title); if (s.person) db.savePerson(org, i, 1, s.person, holder(i).address); });
 
-    // From here on everything goes through the card service, as it does for a real person.
-    const call = async (token: string | null, method: string, path: string, body?: object) => {
-      const response = await fetch(local.api + path, { method, headers: token ? { authorization: `Bearer ${token}` } : {}, body: body && JSON.stringify(body) });
-      const answer = await response.json() as any;
-      if (!response.ok) throw new Error(`${method} ${path}: ${answer.error}`);
-      return answer;
-    };
-    const login = async (who: KeyPairSigner): Promise<string> => {
-      const { message } = await call(null, "POST", "/signin/challenge", { wallet: who.address });
-      const [signed] = await who.signMessages([createSignableMessage(message)]);
-      return (await call(null, "POST", "/signin", { message, signature: Buffer.from(signed[who.address]!).toString("base64") })).token;
-    };
     await local.fake.control("/settings", { activation_ms: 1000 });
     const vibed = async (path: string, body: object) => {
       const response = await fetch(local.fake.url + path, { method: "POST", headers: { authorization: "Bearer vbd_test_local" }, body: JSON.stringify(body) });
@@ -104,7 +107,6 @@ export async function startNorthwind(options: { shift?: number; fast?: boolean }
       for (const [merchant, amount_usd, outcome] of bought) await vibed(`/sandbox/cards/${card.id}/transactions`, { merchant, amount_usd, outcome });
     }));
 
-    const env = { CARD_SERVICE_URL: local.api, SOLANA_RPC_URL: local.rpc, NENOS_MINT: local.mint as string, NENOS_WEB_DB: database };
     return { local, org, owner, people, login, env, stop };
   } catch (error) {
     await stop();

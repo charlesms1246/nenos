@@ -1,5 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
+import type { Purchase } from "./csv.ts";
 
 const URL_BASE = process.env.CARD_SERVICE_URL ?? "http://127.0.0.1:4020";
 export const COOKIE = "nenos";
@@ -49,7 +50,7 @@ export interface Card {
   balance: string | null;
   frozen: boolean; frozenBy: "holder" | "above" | null; left: boolean; switchingOn: boolean;
 }
-export interface Purchase { id: string; date: string; description: string; amountUsd: string; status: string; declineReason: string | null }
+export type { Purchase };
 export type CardView = { card: null } | { card: Card; purchases: { stale: boolean; rows: Purchase[] } };
 export const getCard = (org: string, seat: number) => callService<CardView>("GET", `/orgs/${org}/seats/${seat}/card`);
 
@@ -59,7 +60,8 @@ export const getOwed = async (org: string) => (await callService<{ owed: Owed[] 
 export type LeaverCard =
   | { id: string; seat: number; outOfReach: true }
   | { id: string; seat: number; outOfReach?: false; last4: string | null; frozen: boolean; balance: string | null };
-export const getLeaverCards = async (org: string, seat: number) => (await callService<{ cards: LeaverCard[] }>("GET", `/orgs/${org}/seats/${seat}/removal`)).cards;
+/** One person removed from the seat, with their cards in every seat. `holder` is null when the service does not know of it. */
+export const getLeaver = (org: string, seat: number, seq: number) => callService<{ holder: string | null; holderSeq: number | null; cards: LeaverCard[] }>("GET", `/orgs/${org}/seats/${seat}/removal/${seq}`);
 
 export type LoadState = "quoted" | "sent" | "landed" | "switching" | "completed" | "owed" | "returned" | "dropped";
 export interface Load { id: string; org: string; seat: number; kind: string; onCard: string; total: string; state: LoadState; signature: string | null }

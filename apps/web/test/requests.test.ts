@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 process.env.NENOS_WEB_DB = ":memory:";
 const db = await import("../lib/db.ts");
+const check = await import("../lib/check.ts");
 const row = { id: "a", org: "one", seat: 1, seq: 1, needs_approval: 1, on_card: "50", total: "52", card_type: null, phone: "+14155550123", created_at: Date.now() };
 
 test("a request id cannot be taken over by another company, seat, person or amount", () => {
@@ -18,4 +19,50 @@ test("a declined request cannot come back, and its phone number is gone", () => 
   assert.equal(db.saveRequest({ ...row, id: "b" }), false);
   assert.equal(db.getRequest("b")!.phone, null);
   assert.ok(!db.getWaiting("one").some((r) => r.id === "b"));
+});
+
+test("names lose the characters that could make them look like another name", () => {
+  assert.equal(db.cleanName("  Ma\u202Eya\u200B \n Lind\u0000qvist "), "Maya Lindqvist");
+  assert.equal(db.cleanName("\u200F"), "");
+  assert.equal(db.cleanName("José Ångström"), "José Ångström");
+});
+
+test("an ID check takes one answer, only while it is open, and its links cannot be changed", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const answer = { org: "one", seat: 1, seq: 1, wallet: "w", holds: 1 };
+  const view = check.startCheck(), { id } = check.checkToView(view)!;
+  const { key, ends } = check.checkToSign(id)!;
+  assert.ok(db.saveAnswer(key, ends, answer));
+  assert.equal(db.saveAnswer(key, ends, { ...answer, seat: 2 }), false);
+  assert.deepEqual({ ...check.checkToView(view)!.answer }, answer);
+  assert.ok(check.checkToSign(id)!.used);
+  assert.equal(check.checkToView(id), null, "the person's link does not open the result");
+  assert.equal(check.checkToSign(view), null);
+  const later = Buffer.from(id, "base64url");
+  later[21]++;
+  assert.equal(check.checkToSign(later.toString("base64url")), null, "the end time is sealed");
+  for (let i = 0; i < 30; i++) db.saveAnswer(`other${i}`, ends, answer);
+  assert.equal(db.saveAnswer("one more", ends, answer), false, "one wallet cannot fill the table");
+  assert.ok(db.saveAnswer("one more", ends, { ...answer, wallet: "x" }));
+  t.mock.timers.tick(db.CHECK_LASTS + 1);
+  assert.equal(check.checkToSign(id), null);
+  assert.equal(check.checkToView(view), null);
+});
+
+test("names of unsigned companies are few for each wallet and only their maker can use them", () => {
+  const names = { name: "Acme", code: "ACME", title: "Top", person: "Ann", holder: "h" };
+  for (let i = 0; i < 8; i++) db.saveDraft(`org${i}`, "maker", names);
+  db.useDraft("org0", "maker"); // pushed out by newer ones
+  db.useDraft("org7", "someone else");
+  assert.equal(db.getNames("org0").company, undefined);
+  assert.equal(db.getNames("org7").company, undefined);
+  db.useDraft("org7", "maker");
+  assert.equal(db.getNames("org7").company!.name, "Acme");
+});
+
+test("a company that seats someone many times cannot hide their real seat from the ID check", () => {
+  const seats = [...Array.from({ length: 300 }, (_, id) => ({ org: "spam", id })), { org: "real", id: 1 }];
+  assert.ok(check.toList(seats).some((s) => s.org === "real"));
+  assert.deepEqual(check.toList(seats, "real"), [{ org: "real", id: 1 }]);
+  assert.deepEqual(check.toList(seats, "none"), []);
 });

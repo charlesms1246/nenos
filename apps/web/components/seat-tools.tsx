@@ -3,10 +3,11 @@ import { useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { startChange, submitChange, type Change } from "../app/actions.ts";
+import { AddressCheck } from "./address-check.tsx";
 import { typedDollars } from "../lib/money.ts";
 import { signTransaction, walletError } from "../lib/wallet.ts";
 
-interface Tools { org: string; wallet: string; seat: { id: number; title: string; limit: string; signMax: string; canManage: boolean; active: boolean; empty: boolean; open: boolean; seq: number; person: string | null }; below: number }
+interface Tools { org: string; wallet: string; seat: { id: number; title: string; limit: string; signMax: string; canManage: boolean; active: boolean; empty: boolean; open: boolean; seq: number; person: string | null }; below: number; places: { id: number; title: string }[] }
 
 /** A dialog whose form becomes one change, signed by the person's wallet. */
 function ChangeDialog({ org, wallet, opener, title, children, submit, read }: {
@@ -71,16 +72,14 @@ function readTerms(form: FormData) {
   return { limit, signMax, canManage: form.get("canManage") === "on" };
 }
 
-export function SeatTools({ org, wallet, seat, below, above }: Tools & { above: boolean }) {
+export function SeatTools({ org, wallet, seat, below, above, places }: Tools & { above: boolean }) {
   const shared = { org, wallet };
   return (
     <div className="row">
       {above && seat.empty && (
         <ChangeDialog {...shared} opener="Place someone" title={`Place someone in ${seat.title}`} submit="Sign and place"
           read={(form) => ({ change: { kind: "setHolder", seat: seat.id, holder: String(form.get("holder")).trim() }, label: String(form.get("name")) })}>
-          <label>Name<input name="name" required maxLength={60} /></label>
-          <label>Their wallet address<input name="holder" required pattern="[1-9A-HJ-NP-Za-km-z]{32,44}" title="A Solana wallet address" /></label>
-          <p className="muted">Check the address with them by phone or in person. Whoever holds this wallet can load up to this seat's limits.</p>
+          <AddressCheck />
         </ChangeDialog>
       )}
       {above && !seat.empty && <Link className="button" href={`/${org}/seats/${seat.id}/remove/${seat.seq}`}>Remove {seat.person}</Link>}
@@ -104,6 +103,13 @@ export function SeatTools({ org, wallet, seat, below, above }: Tools & { above: 
           }}>
           <label>Title<input name="title" required maxLength={60} /></label>
           <Terms />
+        </ChangeDialog>
+      )}
+      {places.length > 0 && (
+        <ChangeDialog {...shared} opener="Move" title={`Move ${seat.title}${below > 0 ? " and everyone below" : ""}`} submit="Sign and move"
+          read={(form) => ({ change: { kind: "moveSeat", seat: seat.id, newParent: Number(form.get("parent")) } })}>
+          <label>Put it under<select name="parent" required>{places.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
+          <p className="muted">Limits and what was loaded stay with each seat. What was already loaded this month still counts for the seats above the old place, not the new one.</p>
         </ChangeDialog>
       )}
       {above && (

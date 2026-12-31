@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Fragment } from "react";
 import Link from "next/link";
+import { Copy } from "../../components/copy.tsx";
 import { Bar } from "../../components/bars.tsx";
 import { Person } from "../../components/person.tsx";
 import { Shell } from "../../components/shell.tsx";
@@ -16,6 +17,11 @@ export const metadata: Metadata = { title: "Company" };
 
 const childrenOf = (company: Company, id: number) => company.seats.filter((s) => s.parent === id);
 const inOrder = (company: Company, id = 0): Seat[] => [company.seats[id], ...childrenOf(company, id).flatMap((s) => inOrder(company, s.id))];
+
+const OWNER_COMMANDS = [
+  ["See balance, seats and loads", "status"], ["Withdraw everything", "withdraw --amount all"], ["Change the top seat's limit", "seat0 --limit <usdc>"],
+  ["Put someone else in the top seat", "seat0 --holder <wallet>"], ["Hand over to a new owner", "propose-owner --new <wallet>"],
+];
 
 /** Card balances + the lower of vault and remaining limit + anything owed back. */
 async function getRisk(company: Company) {
@@ -98,7 +104,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ org: s
                   <dl className="price">
                     <dt>On virtual cards</dt><dd>{dollars(risk.cards)}</dd>
                     <dt>Can still leave the vault this month</dt><dd>{dollars(risk.canLeave)}</dd>
-                    <dt>Owed back to you</dt><dd>{dollars(risk.debt)}</dd>
+                    <dt>Owed back to you{risk.debt > 0n && ", pending"}</dt><dd>{dollars(risk.debt)}</dd>
                   </dl>
                 </>
               ) : <p className="bad">The card balances could not be read, so this figure is not known right now.</p>}
@@ -109,8 +115,8 @@ export default async function CompanyPage({ params }: { params: Promise<{ org: s
           {isOwner && (
             <section className="panel">
               <h2>Owner</h2>
-              <p>This page is read-only for you. To withdraw, change seat 0 or change the owner, use the owner tool on your own computer.</p>
-              <pre className="key">nenos-owner withdraw --amount all --org {company.org}</pre>
+              <p>This site cannot withdraw, change the top seat or change the owner. Do that with the owner tool on your own computer.</p>
+              {OWNER_COMMANDS.map(([what, command]) => <Copy key={what} label={what} text={`nenos-owner ${command} --org ${company.org} --rpc <url> --keypair <file>`} />)}
             </section>
           )}
         </aside>

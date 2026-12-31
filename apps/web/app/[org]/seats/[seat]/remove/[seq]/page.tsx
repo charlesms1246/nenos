@@ -8,7 +8,7 @@ import { isAbove, short, type Company, type Seat } from "../../../../../../lib/c
 import { getNames, getRemoval, type Removal } from "../../../../../../lib/db.ts";
 import { whoPlaced } from "../../../../../../lib/history.ts";
 import { dollars, toUnits } from "../../../../../../lib/money.ts";
-import { cardsOf, removedInside, stillSits, type LeftCard } from "../../../../../../lib/removal.ts";
+import { cardsOf, openRemovals, removedInside, type LeftCard } from "../../../../../../lib/removal.ts";
 import { getViewer } from "../../../../../../lib/viewer.ts";
 
 export const metadata: Metadata = { title: "Remove a person" };
@@ -23,6 +23,9 @@ export default async function Remove({ params }: { params: Promise<{ org: string
   const removal = getRemoval(org, seat.id, seq);
   const sits = seat.holder !== null && seat.holderSeq === seq;
   if (removal?.done_at || (!removal && !sits)) redirect(`/${org}/seats/${seat.id}`);
+
+  const newer = openRemovals(company, wallet).find((r) => r.seat === seat.id && r.seq > seq);
+  if (newer) redirect(`/${org}/seats/${seat.id}/remove/${newer.seq}`);
 
   const inside = removal ? removedInside(company, removal) : [];
   const cards = removal ? await cardsOf([removal, ...inside]) : [];
@@ -86,7 +89,7 @@ function Cards({ cards, company }: { cards: LeftCard[]; company: Company }) {
               {c.state === "frozen" && <small>{money ? `${money} is on this card. We cannot move it back.` : "The supplier did not say how much is on this card."}</small>}
               {c.state === "usable" && <small>{money ? `${money} is on this card and can be spent. ` : ""}We keep trying to freeze it. This page updates by itself.</small>}
               {c.state === "elsewhere" && <small>They have another card in {seat.title}, and you are not above that seat. Someone above {seat.title} must handle it.</small>}
-              {c.state === "unknown" && <small>The card in {seat.title} could not be read. Reload in a moment.</small>}
+              {c.state === "unknown" && <small>Their cards could not be read. Reload in a moment.</small>}
             </div>
             <span className={c.state === "frozen" ? "" : "bad"}>{{ frozen: "Frozen", usable: "Still usable", elsewhere: "Out of your reach", unknown: "Not known" }[c.state]}</span>
           </li>

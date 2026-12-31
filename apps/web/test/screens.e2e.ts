@@ -2,11 +2,14 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { generateKeyPairSigner } from "@solana/kit";
-import { CHANGE, cents, startSite, type Site } from "./site.ts";
+import { CHANGE, addSeat, cents, place, startSite, type Site } from "./site.ts";
 
 let on: Site;
 before(async () => { on = await startSite(1100); }, { timeout: 170_000 });
-after(() => on?.stop());
+after(async () => {
+  await on?.stop();
+  assert.deepEqual(on?.blocked, [], "the security policy stopped something on our own pages");
+});
 
 describe("screens", { concurrency: true }, () => {
   test("a load: full price, a refusal, then the money on the card and off every limit", { timeout: 120_000 }, async () => {
@@ -65,18 +68,10 @@ describe("screens", { concurrency: true }, () => {
     await page.goto(on.seat(4));
     await page.getByRole("button", { name: "Add a seat below" }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Change limits" }).count(), 0);
-    await page.getByRole("button", { name: "Add a seat below" }).click();
-    await page.getByLabel("Title").fill("Data analyst");
-    await page.getByLabel("Monthly limit").fill("120.50");
-    await page.getByLabel("Largest single load").fill("40");
-    await page.getByRole("button", { name: "Sign and add" }).click();
-    await page.getByRole("link", { name: /Data analyst/ }).click(CHANGE);
+    await addSeat(page, "Data analyst", "120.50", "40");
+    await page.getByRole("link", { name: /Data analyst/ }).click();
     await page.getByRole("heading", { name: "Data analyst" }).waitFor();
-    await page.getByRole("button", { name: "Place someone" }).click();
-    await page.getByLabel("Name").fill("Noor Haddad");
-    await page.getByLabel("Their wallet address").fill((await generateKeyPairSigner()).address);
-    await page.getByRole("button", { name: "Sign and place" }).click();
-    await page.locator(".person", { hasText: "Noor Haddad" }).waitFor(CHANGE);
+    await place(page, "Noor Haddad", (await generateKeyPairSigner()).address);
     assert.match(await page.locator(".badge").innerText(), /NWND-0007\.1$/);
   });
 
@@ -100,9 +95,41 @@ describe("screens", { concurrency: true }, () => {
     await page.getByRole("button", { name: "Close branch" }).click();
     await page.getByRole("button", { name: "Sign and close" }).click();
     await page.getByText("This branch is closed.").waitFor(CHANGE);
-    await page.getByRole("button", { name: "Reopen branch" }).waitFor();
+    await page.getByText("0 of 1 card in this branch frozen.").waitFor();
+    await page.getByRole("button", { name: "Freeze every card in this branch" }).click();
+    await page.getByText("1 of 1 card in this branch frozen.").waitFor();
     const dario = await on.openAs("Dario");
     await dario.getByRole("link", { name: "My card" }).click();
     await dario.getByText("You cannot load until it is reopened.").waitFor();
+    await dario.getByText("Someone above you froze this card.").waitFor();
+    await page.getByRole("button", { name: "Reopen branch" }).click();
+    await page.getByRole("button", { name: "Sign and reopen" }).click();
+    await page.getByRole("button", { name: "Close branch" }).waitFor(CHANGE);
+    await page.getByRole("button", { name: "Unfreeze" }).click();
+    await page.getByRole("button", { name: "Freeze", exact: true }).waitFor();
+    await dario.reload();
+    await dario.getByLabel("Amount to put on the card").waitFor();
+  });
+
+  test("the owner can look but not change, and copies commands for the owner tool", { timeout: 60_000 }, async () => {
+    const page = await on.openAs("Owner");
+    await page.getByText("At risk now").waitFor();
+    await page.getByText(`nenos-owner withdraw --amount all --org ${on.north.org}`).waitFor();
+    await on.shoot(page, "owner");
+    await page.goto(on.seat(1));
+    await page.getByRole("heading", { name: "Sales lead" }).waitFor();
+    for (const name of ["Change limits", "Add a seat below", "Move", "Close branch"]) assert.equal(await page.getByRole("button", { name }).count(), 0, name);
+  });
+
+  test("card activity downloads as CSV with the rows on the screen, for those who may see it", { timeout: 60_000 }, async () => {
+    const page = await on.openAs("Ines");
+    await page.goto(on.seat(5));
+    const rows = await page.locator("tbody tr").count();
+    const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Download as CSV" }).click()]);
+    const lines = (await (await import("node:fs/promises")).readFile(await file.path(), "utf8")).trim().split("\r\n");
+    assert.equal(lines.length, rows + 1);
+    assert.match(lines.find((l) => l.includes("Cloudflare"))!, /,-40(\.00?)?,"success","","NWND-0005\.1","Backend engineer","Tomasz Zielinski"/);
+    const other = await page.request.get(`${on.seat(1)}/activity.csv`);
+    assert.equal(other.status(), 403);
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { setFrozen } from "../app/actions.ts";
+import { freezeBranch, setFrozen } from "../app/actions.ts";
 import { signMessage, walletError } from "../lib/wallet.ts";
 
 const SHOWN_SECONDS = 60;
@@ -21,6 +21,24 @@ export function FreezeButton({ org, seat, frozen }: { org: string; seat: number;
         setError(answer.error ?? (answer.ok?.frozen === !frozen ? "" : "The card supplier did not do this yet. The card is still usable."));
         router.refresh();
       }}>{busy ? "Asking the card supplier" : frozen ? "Unfreeze" : "Freeze"}</button>
+      {error && <p className="bad" role="alert">{error}</p>}
+    </>
+  );
+}
+
+export function FreezeBranch({ org, seat }: { org: string; seat: number }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <>
+      <button className="button" disabled={busy} onClick={async () => {
+        setBusy(true);
+        const answer = await freezeBranch(org, seat);
+        setBusy(false);
+        setError(answer.error ?? "");
+        router.refresh();
+      }}>{busy ? "Asking the card supplier" : "Freeze every card in this branch"}</button>
       {error && <p className="bad" role="alert">{error}</p>}
     </>
   );

@@ -1,13 +1,13 @@
 import "server-only";
 import { cache } from "react";
-import { address, createSolanaRpc, fetchEncodedAccount, isAddress, type Address, type Base58EncodedBytes, type Signature } from "@solana/kit";
-import { fetchAllSeat, fetchMaybeOrg, findSeatPda, findUsdcAccount, getSeatDecoder, NENOS_PROGRAM_ADDRESS } from "@nenos/client";
+import { address, fetchEncodedAccount, isAddress, type Address, type Base58EncodedBytes, type Signature } from "@solana/kit";
+import { connect, fetchAllSeat, fetchMaybeOrg, findSeatPda, findUsdcAccount, getSeatDecoder, NENOS_PROGRAM_ADDRESS } from "@nenos/client";
 import { getNames, getOpenRemovals } from "./db.ts";
 import { min } from "./money.ts";
 
 export const NONE = address("11111111111111111111111111111111");
 const MINT = address(process.env.NENOS_MINT ?? "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU");
-export const rpc = createSolanaRpc(process.env.SOLANA_RPC_URL ?? "http://127.0.0.1:8899");
+export const rpc = connect(process.env.SOLANA_RPC_URL ?? "http://127.0.0.1:8899");
 const read = { commitment: "confirmed" } as const;
 
 export interface Seat {
@@ -43,7 +43,7 @@ export const getCompany = cache(async (orgText: string): Promise<Company | null>
   const now = new Date();
   const month = now.getUTCFullYear() * 12 + now.getUTCMonth() + 1;
   const { company, titles, people } = getNames(org);
-  const code = company?.code ?? org.slice(0, 4).toUpperCase();
+  const code = company?.code ?? codeOf(org);
   const leaving = new Set(getOpenRemovals(org).map((r) => `${r.seat}.${r.seq}`));
   const seats = seatPages.flat().map(({ data: s }): Seat => ({
     id: s.seatId, parent: s.seatId === 0 ? null : s.parent, holder: s.holder === NONE ? null : s.holder, holderSeq: s.holderSeq,
@@ -51,7 +51,7 @@ export const getCompany = cache(async (orgText: string): Promise<Company | null>
     leaving: s.holder !== NONE && leaving.has(`${s.seatId}.${s.holderSeq}`), open: true, path: [], left: 0n,
     title: titles.get(s.seatId) ?? `Seat ${s.seatId}`,
     person: s.holder === NONE ? null : people.get(`${s.seatId}.${s.holderSeq}`) ?? short(s.holder),
-    badge: `${code}-${String(s.seatId).padStart(4, "0")}.${s.holderSeq}`,
+    badge: badgeOf(code, s.seatId, s.holderSeq),
   }));
   for (const seat of seats) {
     for (let at: number | null = seat.id; at !== null; at = seats[at].parent) seat.path.push(at);
@@ -69,6 +69,8 @@ export const limitsOf = (company: Company, seat: Seat) => seat.path.map((id) => 
   return { id, title: id === 0 ? `Whole company (${title})` : title, limit, spent };
 });
 
+export const codeOf = (org: string) => org.slice(0, 4).toUpperCase();
+export const badgeOf = (code: string, seat: number, seq: number) => `${code}-${String(seat).padStart(4, "0")}.${seq}`;
 export const short = (key: string) => `${key.slice(0, 4)}…${key.slice(-4)}`;
 
 /** The wallet holds an open managing seat strictly above this one. The owner uses the owner tool instead. */
@@ -80,17 +82,24 @@ export const approverOf = (company: Company, seatId: number, total: bigint) => {
   const path = company.seats[seatId].path.map((id) => company.seats[id]);
   return path.find((s, i) => i > 0 && s.holder && s.canManage && !s.leaving && path.slice(i).every((up) => total <= up.signMax));
 };
+/** Seats this person may move the given seat under. They must sit above both the old place and the new one. */
+export function placesFor(company: Company, wallet: string, seat: Seat): Seat[] {
+  const levels = Math.max(...company.seats.filter((s) => s.path.includes(seat.id)).map((s) => s.path.length)) - seat.path.length + 1;
+  return company.seats.filter((to) => to.id !== seat.parent && to.canManage && to.open && !to.leaving && !to.path.includes(seat.id) &&
+    to.path.length + levels <= MAX_LEVELS && to.path.some((id) => seat.path.slice(1).includes(id) && manages(company.seats[id], wallet)));
+}
+const MAX_LEVELS = 8;
 export const belongs = (company: Company, wallet: string) => company.owner === wallet || company.seats.some((s) => s.holder === wallet);
 
-/** Organisations where this wallet is the owner or sits in a seat. */
-export async function findOrgs(wallet: string): Promise<string[]> {
+/** Every seat this wallet holds and every organisation it owns. Anyone can seat any wallet, so this list can be long. */
+export async function findPlaces(wallet: string) {
   const accounts = (offset: bigint, bytes: number) => rpc.getProgramAccounts(NENOS_PROGRAM_ADDRESS, {
     commitment: "confirmed", encoding: "base64",
     filters: [{ dataSize: BigInt(bytes) }, { memcmp: { offset, bytes: wallet as Base58EncodedBytes, encoding: "base58" } }],
   }).send();
   const [owned, held] = await Promise.all([accounts(16n, 85), accounts(48n, 111)]);
-  const orgs = [...owned.map((a) => a.pubkey as string), ...held.map((a) => getSeatDecoder().decode(Buffer.from(a.account.data[0], "base64")).org as string)];
-  return [...new Set(orgs)];
+  const seats = held.map((a) => getSeatDecoder().decode(Buffer.from(a.account.data[0], "base64"))).map((s) => ({ org: s.org as string, id: s.seatId, seq: s.holderSeq }));
+  return { seats, orgs: [...new Set([...owned.map((a) => a.pubkey as string), ...seats.map((s) => s.org)])] };
 }
 
 /** Waits until a change is final. The card service reads only final state, so the next change needs this too. */

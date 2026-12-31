@@ -1,12 +1,14 @@
 "use server";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { isAddress } from "@solana/kit";
 import { approverOf, belongs, getCompany, isAbove, settled, short, type Company } from "../lib/company.ts";
-import { finishRemoval, getRemoval, getRequest, requestDeclined, requestSigned, savePerson, saveRemoval, saveRequest, saveStranded, saveTitle } from "../lib/db.ts";
+import { cleanName, finishRemoval, getRemoval, getRequest, requestDeclined, requestSigned, savePerson, saveRemoval, saveAnswer, saveDraft, saveRequest, saveTitle, useDraft } from "../lib/db.ts";
+import { checkToSign, startCheck } from "../lib/check.ts";
 import { whoPlaced } from "../lib/history.ts";
 import { toUnits } from "../lib/money.ts";
-import { cardsOf, removedInside, stillSits } from "../lib/removal.ts";
-import { callService, COOKIE, getSession, ServiceError, type LeaverCard, type Load, type LoadAnswer } from "../lib/service.ts";
+import { closeCards, removedInside, stillSits } from "../lib/removal.ts";
+import { callService, COOKIE, getSession, ServiceError, getCard, type Load, type LoadAnswer } from "../lib/service.ts";
 import { waitingFor } from "../lib/viewer.ts";
 
 type Result<T> = { ok: T; error?: undefined } | { ok?: undefined; error: string };
@@ -100,22 +102,50 @@ export const decline = async (id: string) => result(async () => {
 });
 
 // ---- the tree
+async function final(signature: string) {
+  try {
+    await settled(signature);
+  } catch (error) {
+    throw new Refused((error as Error).message);
+  }
+}
+
+export interface NewCompany { name: string; code: string; limit: string; signMax: string; title: string; holder: string; person: string }
+/** Names wait as a draft until the company is signed. */
+export const startCompany = async (c: NewCompany) => result(async () => {
+  const [name, title, person] = [c.name, c.title, c.person].map(cleanName);
+  if ([name, title, person].some((text) => !text)) throw new Refused("Write a name for the company, the top seat and the person in it.");
+  if (!/^[A-Z0-9]{2,6}$/.test(c.code)) throw new Refused("The short code is 2 to 6 capital letters or digits, such as ACME.");
+  if (!isAddress(c.holder)) throw new Refused("This is not a Solana wallet address.");
+  const made = await callService<{ id: string; tx: string; org: string }>("POST", "/changes", { kind: "createOrg", limit: c.limit, signMax: c.signMax, holder: c.holder });
+  const session = await getSession();
+  if (!session) throw new Refused("Your sign-in has ended. Reload the page to sign in again.");
+  saveDraft(made.org, session.wallet, { name, code: c.code, title, person, holder: c.holder });
+  return made;
+});
+export const submitCompany = async (org: string, id: string, tx: string) => result(async () => {
+  const { signature } = await callService<{ signature: string }>("POST", `/changes/${uuid(id)}/submit`, { tx });
+  const session = await getSession();
+  if (session) useDraft(org, session.wallet);
+  await final(signature);
+  // The deposit address is shown only for a company whose owner on the chain is this person.
+  const company = await getCompany(org);
+  if (!session || company?.owner !== session.wallet) throw new Refused("The new company does not name you as its owner. Do not send money to it.");
+  return null;
+});
 export type Change =
   | { kind: "createSeat"; parent: number; limit: string; signMax: string; canManage: boolean }
   | { kind: "setHolder"; seat: number; holder: string | null }
-  | { kind: "setTerms"; seat: number; limit?: string; signMax?: string; canManage?: boolean; active?: boolean };
+  | { kind: "setTerms"; seat: number; limit?: string; signMax?: string; canManage?: boolean; active?: boolean }
+  | { kind: "moveSeat"; seat: number; newParent: number };
 
 export const startChange = async (org: string, change: Change) => result(() => callService<{ id: string; tx: string }>("POST", "/changes", { ...change, org }));
 
 /** `label` is the new seat's title or the new person's name. It is kept here, not on the chain. */
 export const submitChange = async (org: string, change: Change, id: string, tx: string, label?: string) => result(async () => {
   const { signature } = await callService<{ signature: string }>("POST", `/changes/${uuid(id)}/submit`, { tx });
-  try {
-    await settled(signature);
-  } catch (error) {
-    throw new Refused((error as Error).message);
-  }
-  const name = label?.trim().slice(0, 60);
+  await final(signature);
+  const name = cleanName(label);
   if (!name) return null;
   const { company, wallet } = await member(org);
   if (change.kind === "createSeat") {
@@ -134,6 +164,50 @@ export const submitChange = async (org: string, change: Change, id: string, tx: 
 export const setFrozen = async (org: string, seat: number, frozen: boolean) =>
   result(() => callService<{ frozen: boolean }>("POST", `${seatUrl(org, seat)}/${frozen ? "freeze" : "unfreeze"}`, {}));
 
+/** Closing a branch stops loads. This stops spending: it freezes every card in the branch. */
+export const freezeBranch = async (org: string, seatId: number) => result(async () => {
+  seatUrl(org, seatId);
+  const { company, wallet } = await member(org);
+  if (!company.seats[seatId] || !isAbove(company, wallet, seatId)) throw new Refused("Only someone above this seat can do this.");
+  const seats = company.seats.filter((s) => s.holder && s.path.includes(seatId));
+  let failed = 0;
+  for (let i = 0; i < seats.length; i += 5) {
+    await Promise.all(seats.slice(i, i + 5).map(async (s) => {
+      try {
+        const { card } = await getCard(org, s.id);
+        // A card that its holder froze is frozen again from above. Otherwise the holder could undo it.
+        if (card && !(card.frozen && card.frozenBy === "above")) await callService("POST", `${seatUrl(org, s.id)}/freeze`, {});
+      } catch {
+        failed++;
+      }
+    }));
+  }
+  if (failed) throw new Refused(`${failed} ${failed === 1 ? "card is" : "cards are"} still usable. Try again.`);
+  return null;
+});
+
+// ---- ID check
+export async function newCheck() {
+  redirect(`/check/${startCheck()}`);
+}
+const openCheck = (id: string) => {
+  const check = typeof id === "string" ? checkToSign(id) : null;
+  if (!check || check.used) throw new Refused("This check has ended. Ask for a new link.");
+  return check;
+};
+export const askIdentity = async (id: string, org: string, seat: number) => result(async () => {
+  openCheck(id);
+  return callService<{ message: string }>("POST", `${seatUrl(org, seat)}/confirm`, { action: "identity" });
+});
+export const proveIdentity = async (id: string, org: string, seat: number, message: string, signature: string) => result(async () => {
+  const { key, ends } = openCheck(id);
+  const session = await getSession();
+  if (!session) throw new Refused("Your sign-in has ended. Reload the page to sign in again.");
+  const { holds, holderSeq } = await callService<{ holds: boolean; holderSeq: number }>("POST", `${seatUrl(org, seat)}/identity`, { message, signature });
+  if (!saveAnswer(key, ends, { org, seat, seq: holderSeq, wallet: session.wallet, holds: Number(holds) })) throw new Refused("This check has ended. Ask for a new link.");
+  return null;
+});
+
 // ---- removing a person
 export const confirmRemoval = async (org: string, seat: number) => result(() => callService<{ message: string }>("POST", `${seatUrl(org, seat)}/confirm`, { action: "removal" }));
 
@@ -143,12 +217,8 @@ export const startRemoval = async (org: string, seatId: number, message: string,
   const { company } = await member(org);
   const seat = company.seats[seatId];
   if (!seat?.holder) throw new Refused("Nobody is in this seat.");
-  const { cards } = await callService<{ cards: LeaverCard[] }>("POST", `${url}/removal`, { message, signature });
-  saveRemoval({
-    org, seat: seat.id, seq: seat.holderSeq, wallet: seat.holder, name: seat.person ?? short(seat.holder),
-    // Once the seat is empty the card service no longer links it to cards this person has in other seats.
-    cards: JSON.stringify(cards.map((c) => ({ id: c.id, seat: c.seat, outOfReach: c.outOfReach === true }))),
-  });
+  await callService("POST", `${url}/removal`, { message, signature });
+  saveRemoval({ org, seat: seat.id, seq: seat.holderSeq, wallet: seat.holder, name: seat.person ?? short(seat.holder) });
   return null;
 });
 
@@ -160,10 +230,8 @@ export const endRemoval = async (org: string, seatId: number, seq: number) => re
   if (!removal || !isAbove(company, wallet, seatId)) throw new Refused("Only someone above this seat can do this.");
   const all = [removal, ...removedInside(company, removal)].filter((r) => !stillSits(company, r));
   if (!all.includes(removal)) throw new Refused("The person is still in the seat.");
-  const cards = await cardsOf(all);
-  if (cards.some((c) => c.state === "usable")) throw new Refused("A card is still usable. We keep trying to freeze it, so finish this when it is frozen.");
-  if (cards.some((c) => c.state === "unknown" || (c.state === "frozen" && c.balance === null))) throw new Refused("The card supplier did not answer for every card. Try again in a moment.");
-  for (const c of cards) if (c.state === "frozen" && (toUnits(c.balance!) ?? 0n) > 0n) saveStranded(c.id, org, c.seat, c.balance!);
+  const problem = await closeCards(all);
+  if (problem) throw new Refused(problem);
   for (const r of all) finishRemoval(org, r.seat, r.seq);
   return null;
 });

@@ -1,3 +1,4 @@
+import { chmodSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 // Names and requests only. Nothing here gives anyone authority: seats are read from the chain.
@@ -5,7 +6,10 @@ import { DatabaseSync } from "node:sqlite";
 export const WAIT = 2 * 86_400_000;
 
 const open = () => {
-  const db = new DatabaseSync(process.env.NENOS_WEB_DB ?? "web.db");
+  const file = process.env.NENOS_WEB_DB ?? "web.db";
+  const db = new DatabaseSync(file);
+  // Names and phone numbers: for this user only. The files that SQLite adds beside it get the same rights.
+  if (file !== ":memory:") chmodSync(file, 0o600);
   db.exec(`
     pragma journal_mode = wal;
     create table if not exists company (org text primary key, name text not null, code text not null) strict;
@@ -22,8 +26,12 @@ const open = () => {
     ) strict;
     create table if not exists removal (
       org text not null, seat integer not null, seq integer not null, wallet text not null, name text not null,
-      started_at integer not null, cards text not null, done_at integer, primary key (org, seat, seq)
+      started_at integer not null, done_at integer, primary key (org, seat, seq)
     ) strict;
+    create table if not exists id_check (
+      id text primary key, ends integer not null, org text not null, seat integer not null, seq integer not null, wallet text not null, holds integer not null
+    ) strict;
+    create table if not exists draft (org text primary key, wallet text not null, created_at integer not null, names text not null) strict;
     create table if not exists stranded (card text primary key, org text not null, seat integer not null, amount text not null) strict;
   `);
   const forget = () => db.prepare("update request set phone = null where phone is not null and created_at < ?").run(Date.now() - WAIT);
@@ -33,6 +41,10 @@ const open = () => {
 };
 const kept = globalThis as { nenosDb?: DatabaseSync };
 const db = () => (kept.nenosDb ??= open());
+
+/** Text that a person typed as a name. Hidden and direction-changing characters could make one name look like another.
+ * This also removes the joiners that some Persian and Indian names use, so those can look slightly different. */
+export const cleanName = (text: unknown) => String(text ?? "").normalize("NFC").replace(/\p{C}/gu, "").replace(/\s+/gu, " ").trim().slice(0, 60).trim();
 
 export function getNames(org: string) {
   const company = db().prepare("select name, code from company where org = ?").get(org) as { name: string; code: string } | undefined;
@@ -76,9 +88,9 @@ export const getWaiting = (org: string) =>
 export const requestSigned = (id: string) => db().prepare("update request set needs_approval = 0, phone = null where id = ?").run(id);
 export const requestDeclined = (id: string, by: string) => db().prepare("update request set declined_by = ?, phone = null where id = ? and needs_approval = 1").run(by, id);
 
-export interface Removal { org: string; seat: number; seq: number; wallet: string; name: string; started_at: number; cards: string; done_at: number | null }
+export interface Removal { org: string; seat: number; seq: number; wallet: string; name: string; started_at: number; done_at: number | null }
 export const saveRemoval = (r: Omit<Removal, "started_at" | "done_at">) =>
-  db().prepare("insert or ignore into removal values (?, ?, ?, ?, ?, ?, ?, null)").run(r.org, r.seat, r.seq, r.wallet, r.name, Date.now(), r.cards);
+  db().prepare("insert or ignore into removal values (?, ?, ?, ?, ?, ?, null)").run(r.org, r.seat, r.seq, r.wallet, r.name, Date.now());
 export const getRemoval = (org: string, seat: number, seq: number) =>
   db().prepare("select * from removal where org = ? and seat = ? and seq = ?").get(org, seat, seq) as Removal | undefined;
 export const getOpenRemovals = (org: string) =>
@@ -89,3 +101,28 @@ export const finishRemoval = (org: string, seat: number, seq: number) =>
 export const saveStranded = (card: string, org: string, seat: number, amount: string) =>
   db().prepare("insert into stranded values (?, ?, ?, ?) on conflict (card) do update set amount = excluded.amount").run(card, org, seat, amount);
 export const getStranded = (org: string) => (db().prepare("select amount from stranded where org = ?").all(org) as { amount: string }[]).map((r) => r.amount);
+
+/** Names for a company that is not signed yet. Kept apart, a few for each wallet, so unsigned ones cannot fill the database. */
+interface Draft { name: string; code: string; title: string; person: string; holder: string }
+export function saveDraft(org: string, wallet: string, names: Draft) {
+  db().prepare("insert into draft values (?, ?, ?, ?)").run(org, wallet, Date.now(), JSON.stringify(names));
+  db().prepare("delete from draft where created_at < ? or (wallet = ? and org not in (select org from draft where wallet = ? order by created_at desc, rowid desc limit 5))").run(Date.now() - 86_400_000, wallet, wallet);
+}
+export function useDraft(org: string, wallet: string) {
+  const row = db().prepare("delete from draft where org = ? and wallet = ? returning names").get(org, wallet) as { names: string } | undefined;
+  if (!row) return;
+  const d = JSON.parse(row.names) as Draft;
+  saveCompany(org, d.name, d.code);
+  saveTitle(org, 0, d.title);
+  savePerson(org, 0, 1, d.person, d.holder);
+}
+
+export const CHECK_LASTS = 5 * 60_000;
+export interface IdAnswer { org: string; seat: number; seq: number; wallet: string; holds: number }
+export const findAnswer = (key: string) => db().prepare("select org, seat, seq, wallet, holds from id_check where id = ?").get(key) as IdAnswer | undefined;
+/** Only the first answer counts. One wallet can have 20 open, and each is deleted after its check ends. */
+export function saveAnswer(key: string, ends: number, a: IdAnswer): boolean {
+  db().prepare("delete from id_check where ends < ?").run(Date.now());
+  return db().prepare("insert or ignore into id_check select ?, ?, ?, ?, ?, ?, ? where (select count(*) from id_check where wallet = ?) < 20")
+    .run(key, ends, a.org, a.seat, a.seq, a.wallet, a.holds, a.wallet).changes === 1;
+}

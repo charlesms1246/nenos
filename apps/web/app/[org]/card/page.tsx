@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "My card" };
 
 const STATES: Record<LoadState, string> = {
   quoted: "not signed", sent: "sending", landed: "on its way", switching: "card is switching on", completed: "on the card",
-  owed: "failed, we owe the company this amount", returned: "failed, returned to the vault", dropped: "not made",
+  owed: "failed, being returned to the vault", returned: "failed, returned to the vault. You can load again", dropped: "not made",
 };
 const MOVING: LoadState[] = ["sent", "landed", "switching", "owed"];
 
@@ -61,7 +61,7 @@ export default async function MyCard({ params, searchParams }: { params: Promise
           )}
           {card?.frozen && <p className="notice">{card.frozenBy === "above" ? "Someone above you froze this card. Ask them to unfreeze it." : "This card is frozen. New payments are blocked and it cannot be loaded."}</p>}
           {!seat.open && <p className="notice">A seat above you, or yours, is closed. You cannot load until it is reopened.</p>}
-          {view?.card && <section className="panel"><h2>Card activity</h2><Purchases view={view} /></section>}
+          {view?.card && <section className="panel"><h2>Card activity</h2><Purchases view={view} csv={`/${org}/seats/${seat.id}/activity.csv`} /></section>}
         </div>
         {(card || shown.length > 0) && <aside>
           {card && (
