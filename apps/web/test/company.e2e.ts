@@ -1,6 +1,7 @@
 // Three people with three wallets start from nothing: a company, a seat, a virtual card, and loads that succeed and fail.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { address, generateKeyPairSigner } from "@solana/kit";
 import type { Page } from "playwright-core";
 import { CHANGE, addSeat, cents, place, startSite, type Site } from "./site.ts";
@@ -40,10 +41,14 @@ test("a company from nothing, with the at-risk figure right at each step", { tim
     assert.equal(total, cards + canLeave + owed);
     return { cards, canLeave, owed };
   };
+  const deposit = async (usdc: string) => {
+    await local.fund(address(org), { usdc });
+    await sleep(2000); // pages share one read of the chain for a moment, and money from outside does not end that
+  };
   assert.deepEqual(await riskOf(owner), { cards: 0, canLeave: 0, owed: 0 }, "an empty vault can lose nothing");
-  await local.fund(address(org), { usdc: "300" });
+  await deposit("300");
   assert.deepEqual(await riskOf(owner), { cards: 0, canLeave: 30_000, owed: 0 }, "the vault is the lower figure");
-  await local.fund(address(org), { usdc: "700" });
+  await deposit("700");
   assert.deepEqual(await riskOf(owner), { cards: 0, canLeave: 50_000, owed: 0 }, "the month's limit is the lower figure");
 
   const lead = await on.enter("lead", leadKey);

@@ -12,12 +12,15 @@ const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 export async function settled(rpc: Rpc<SolanaRpcApi>, signature: string, tx: string, now = Date.now, wait = pause): Promise<void> {
   const { lifetimeToken } = getCompiledTransactionMessageDecoder().decode(getTransactionDecoder().decode(Buffer.from(tx, "base64")).messageBytes);
   const started = now();
-  for (let expired = false; now() - started < LONGEST; await wait(750)) {
+  // Final comes about 12 seconds after confirmed, so there is no point in asking often in between.
+  let every = 750;
+  for (let expired = false; now() - started < LONGEST; await wait(every)) {
     try {
       // The order matters: once the blockhash has run out in final state, one more look at the status is the last word.
       const { value: [status] } = await rpc.getSignatureStatuses([signature as Signature], { searchTransactionHistory: expired }).send();
       if (status?.err) throw new Refusal("Solana refused this change. Nothing was changed.");
       if (status?.confirmationStatus === "finalized") return;
+      every = status ? 2000 : 750;
       if (!status && expired) throw new Refusal("Solana did not take this change in time. Nothing was changed. Reload the page and try again.");
       if (!status && now() - started > YOUNG) expired = !(await rpc.isBlockhashValid(lifetimeToken as Blockhash, { commitment: "finalized" }).send()).value;
     } catch (error) {

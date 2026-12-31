@@ -54,6 +54,10 @@ export type { Purchase };
 export type CardView = { card: null } | { card: Card; purchases: { stale: boolean; rows: Purchase[] } };
 export const getCard = (org: string, seat: number) => callService<CardView>("GET", `/orgs/${org}/seats/${seat}/card`);
 
+/** What someone who was in this seat before bought, for those above it. */
+export const getPast = async (org: string, seat: number, seq: number) => (await callService<{ cards: PastCard[] }>("GET", `/orgs/${org}/seats/${seat}/card/${seq}`)).cards;
+export type PastCard = Exclude<CardView, { card: null }>;
+
 export interface Owed { requestId: string; seat: number; amount: string; reason: string }
 export const getOwed = async (org: string) => (await callService<{ owed: Owed[] }>("GET", `/orgs/${org}/owed`)).owed;
 

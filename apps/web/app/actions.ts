@@ -2,7 +2,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { isAddress } from "@solana/kit";
-import { approverOf, belongs, getCompany, isAbove, rpc, short, type Company } from "../lib/company.ts";
+import { approverOf, belongs, forgetCompany, getCompany, isAbove, rpc, short, type Company } from "../lib/company.ts";
 import { cleanName, finishRemoval, getRemoval, getRequest, requestDeclined, requestSigned, savePerson, saveRemoval, saveAnswer, saveDraft, saveRequest, saveTitle, useDraft } from "../lib/db.ts";
 import { checkToSign, startCheck } from "../lib/check.ts";
 import { whoPlaced } from "../lib/history.ts";
@@ -109,11 +109,15 @@ export const decline = async (id: string) => result(async () => {
 });
 
 // ---- the tree
-async function final(signature: string, tx: string) {
+async function final(org: string, signature: string, tx: string) {
   try {
     await settled(rpc, signature, tx);
+    // The card service may show a card as it was for one more second. After a replacement that would be the earlier person's card.
+    await new Promise((done) => setTimeout(done, 1000));
   } catch (error) {
     throw new Refused((error as Error).message);
+  } finally {
+    forgetCompany(org);
   }
 }
 
@@ -134,7 +138,7 @@ export const submitCompany = async (org: string, id: string, tx: string) => resu
   const { signature } = await callService<{ signature: string }>("POST", `/changes/${uuid(id)}/submit`, { tx });
   const session = await getSession();
   if (session) useDraft(org, session.wallet);
-  await final(signature, tx);
+  await final(org, signature, tx);
   // The deposit address is shown only for a company whose owner on the chain is this person.
   const company = await getCompany(org);
   if (!session || company?.owner !== session.wallet) throw new Refused("The new company does not name you as its owner. Do not send money to it.");
@@ -151,7 +155,7 @@ export const startChange = async (org: string, change: Change) => result(() => c
 /** `label` is the new seat's title or the new person's name. It is kept here, not on the chain. */
 export const submitChange = async (org: string, change: Change, id: string, tx: string, label?: string) => result(async () => {
   const { signature } = await callService<{ signature: string }>("POST", `/changes/${uuid(id)}/submit`, { tx });
-  await final(signature, tx);
+  await final(org, signature, tx);
   const name = cleanName(label);
   if (!name) return null;
   const { company, wallet } = await member(org);

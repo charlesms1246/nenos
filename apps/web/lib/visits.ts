@@ -1,21 +1,28 @@
 const DAY = 86_400_000;
 const seen = new Map<string, number[]>();
 
-/** One home or office usually has a whole /64 of IPv6 addresses. */
-const homeOf = (address: string) => (address.includes(":") && !address.includes(".") ? address.split(":").slice(0, 4).join(":") : address);
+/**
+ * What an address counts towards, and how many companies a day that may take. One IPv6 connection owns many networks:
+ * a home often a /56, and an office or a tunnel a /48.
+ */
+function groupsOf(address: string, most: number): [string, number][] {
+  if (!address.includes(":") || address.includes(".")) return [[address, most]];
+  const [front, back] = address.toLowerCase().split("::").map((half) => (half ? half.split(":") : []));
+  const parts = [...front, ...(back ? [...Array(Math.max(0, 8 - front.length - back.length)).fill("0"), ...back] : [])].map((p) => p.padStart(4, "0"));
+  return [[`${parts.slice(0, 3).join(":")}:${(parts[3] ?? "").slice(0, 2)}`, most], [parts.slice(0, 3).join(":"), most * 4]];
+}
 
-/** One address may take three companies a day. Kept in memory only, because an address says who someone is. */
+/** One visitor may take three companies a day. Kept in memory only, because an address says who someone is. */
 export function mayTake(address: string, now = Date.now(), most = 3): boolean {
-  const who = homeOf(address);
   for (const [key, times] of seen) if ((times.at(-1) ?? 0) < now - DAY) seen.delete(key);
-  const recent = (seen.get(who) ?? []).filter((t) => t >= now - DAY);
-  if (recent.length >= most) return false;
-  seen.set(who, [...recent, now]);
+  const groups = groupsOf(address, most).map(([key, limit]) => ({ key, limit, recent: (seen.get(key) ?? []).filter((t) => t >= now - DAY) }));
+  if (groups.some((g) => g.recent.length >= g.limit)) return false;
+  for (const { key, recent } of groups) seen.set(key, [...recent, now]);
   return true;
 }
 
 /** For a visitor who got none after all. */
-export const giveBack = (address: string) => void seen.get(homeOf(address))?.pop();
+export const giveBack = (address: string) => groupsOf(address, 0).forEach(([key]) => seen.get(key)?.pop());
 
 /**
  * The visitor's address. Each proxy adds the address it saw to the end, and a visitor can make up whatever stands before that.

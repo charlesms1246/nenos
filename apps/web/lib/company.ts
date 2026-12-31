@@ -1,9 +1,10 @@
 import "server-only";
 import { cache } from "react";
-import { address, fetchEncodedAccount, isAddress, type Address, type Base58EncodedBytes } from "@solana/kit";
-import { connect, fetchAllSeat, fetchMaybeOrg, findSeatPda, findUsdcAccount, getSeatDecoder, NENOS_PROGRAM_ADDRESS } from "@nenos/client";
+import { address, fetchEncodedAccounts, isAddress, type Address, type Base58EncodedBytes } from "@solana/kit";
+import { connect, findSeatPda, findUsdcAccount, getOrgDecoder, getSeatDecoder, NENOS_PROGRAM_ADDRESS } from "@nenos/client";
 import { getNames, getOpenRemovals } from "./db.ts";
 import { min } from "./money.ts";
+import { share } from "./share.ts";
 
 export const NONE = address("11111111111111111111111111111111");
 const MINT = address(process.env.NENOS_MINT ?? "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU");
@@ -27,25 +28,38 @@ export interface Seat {
 }
 export interface Company { org: string; name: string; owner: string; vault: string; balance: bigint; seats: Seat[]; resets: string }
 
-export const getCompany = cache(async (orgText: string): Promise<Company | null> => {
-  if (!isAddress(orgText)) return null;
-  const org = orgText as Address;
-  const account = await fetchMaybeOrg(rpc, org, read);
-  if (!account.exists || account.programAddress !== NENOS_PROGRAM_ADDRESS) return null;
-
-  const addresses = await Promise.all(Array.from({ length: account.data.nextSeat }, (_, id) => findSeatPda(org, id)));
-  const pages: Address[][] = [];
-  for (let i = 0; i < addresses.length; i += 100) pages.push(addresses.slice(i, i + 100));
-  const vault = await findUsdcAccount(org, MINT);
-  const [vaultAccount, ...seatPages] = await Promise.all([fetchEncodedAccount(rpc, vault, read), ...pages.map((p) => fetchAllSeat(rpc, p, read))]);
+/** Solana reads up to 100 accounts in one request: the organisation, its vault and the first seats. */
+const AT_ONCE = 100;
+const FIRST = 30;
+const { get: readChain, forget: forgetCompany } = share(async (org: string) => {
+  const at = org as Address;
+  const places = async (from: number, to: number) => Promise.all(Array.from({ length: to - from }, (_, i) => findSeatPda(at, from + i)));
+  const vault = await findUsdcAccount(at, MINT);
+  const [orgAccount, vaultAccount, ...first] = await fetchEncodedAccounts(rpc, [at, vault, ...(await places(0, FIRST))], read);
+  if (!orgAccount.exists || orgAccount.programAddress !== NENOS_PROGRAM_ADDRESS) return null;
+  const { owner, nextSeat } = getOrgDecoder().decode(orgAccount.data);
+  const pages: Promise<typeof first>[] = [];
+  for (let i = FIRST; i < nextSeat; i += AT_ONCE) pages.push(places(i, Math.min(i + AT_ONCE, nextSeat)).then((p) => fetchEncodedAccounts(rpc, p, read)));
+  const seats = [...first, ...(await Promise.all(pages)).flat()].slice(0, nextSeat).map((a) => {
+    if (!a.exists) throw new Error("a seat could not be read");
+    return getSeatDecoder().decode(a.data);
+  });
   const balance = vaultAccount.exists ? new DataView(vaultAccount.data.buffer, vaultAccount.data.byteOffset).getBigUint64(64, true) : 0n;
+  return { owner, vault, balance, seats };
+}, 1500);
+export { forgetCompany };
+
+export const getCompany = cache(async (org: string): Promise<Company | null> => {
+  const chain = isAddress(org) ? await readChain(org) : null;
+  if (!chain) return null;
+  const { owner, vault, balance } = chain;
 
   const now = new Date();
   const month = now.getUTCFullYear() * 12 + now.getUTCMonth() + 1;
   const { company, titles, people } = getNames(org);
   const code = company?.code ?? codeOf(org);
   const leaving = new Set(getOpenRemovals(org).map((r) => `${r.seat}.${r.seq}`));
-  const seats = seatPages.flat().map(({ data: s }): Seat => ({
+  const seats = chain.seats.map((s): Seat => ({
     id: s.seatId, parent: s.seatId === 0 ? null : s.parent, holder: s.holder === NONE ? null : s.holder, holderSeq: s.holderSeq,
     limit: s.limit, spent: s.month === month ? s.spent : 0n, signMax: s.signMax, canManage: s.canManage, active: s.active,
     leaving: s.holder !== NONE && leaving.has(`${s.seatId}.${s.holderSeq}`), open: true, path: [], left: 0n,
@@ -60,7 +74,7 @@ export const getCompany = cache(async (orgText: string): Promise<Company | null>
     seat.left = path.map((s) => (s.limit > s.spent ? s.limit - s.spent : 0n)).reduce(min);
   }
   const resets = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
-  return { org, name: company?.name ?? short(org), owner: account.data.owner, vault, balance, seats, resets };
+  return { org, name: company?.name ?? short(org), owner, vault, balance, seats, resets };
 });
 
 /** The limits a load from this seat has to pass. Seat 0's limit is the whole company's. */

@@ -19,7 +19,11 @@ const STEPS: { as: string; go: string; at: string; text: string }[] = [
 const CARD_ONLY = [2, 3, 5]; // seats without a team open on their own card
 const HIDDEN = "nenos-demo-steps";
 
-export function DemoBar({ wallet }: { wallet: string | null }) {
+export function DemoBar({ wallet, at }: {
+  wallet: string | null;
+  /** When the server made this page. It changes with every refresh, which is when the steps can have moved on. */
+  at: number;
+}) {
   const [demo, setDemo] = useState<DemoCompany | null>(null);
   const [step, setStep] = useState<number | null>(null);
   const [open, setOpen] = useState(true);
@@ -36,15 +40,10 @@ export function DemoBar({ wallet }: { wallet: string | null }) {
   const org = demo?.org;
   useEffect(() => {
     if (!org || !open) return;
-    const read = async () => {
-      if (document.hidden) return;
-      const answer = await fetch(`/demo/step?org=${org}`).then((r) => (r.ok ? r.json() : null), () => null);
-      if (answer) setStep(answer.step);
-    };
-    void read();
-    const timer = setInterval(read, 5000);
-    return () => clearInterval(timer);
-  }, [org, open, path]);
+    let old = false;
+    void fetch(`/demo/step?org=${org}`).then((r) => (r.ok ? r.json() : null), () => null).then((answer) => { if (answer && !old) setStep(answer.step); });
+    return () => { old = true; };
+  }, [org, open, path, at]);
   if (!demo) return null;
 
   const me = demo.people.find((p) => p.address === wallet);

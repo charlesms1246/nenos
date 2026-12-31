@@ -10,7 +10,10 @@ test("one visitor gets three companies a day, and others are not affected", () =
   assert.deepEqual([mayTake("192.0.2.1", 3), mayTake("192.0.2.1", 4)], [true, false], "one that was not handed over does not count");
   assert.ok(mayTake("192.0.2.1", day + 2));
   assert.deepEqual([1, 2, 3, 4].map((n) => mayTake(`2001:db8:1:2::${n}`, n)), [true, true, true, false], "one home has many IPv6 addresses");
-  assert.ok(mayTake("2001:db8:1:3::1", 5));
+  assert.equal(mayTake("2001:0DB8:1:00ff:0:0:0:9", 5), false, "the same /56, written in full");
+  assert.ok(mayTake("2001:db8:1:103::1", 5));
+  const office = Array.from({ length: 256 }, (_, n) => mayTake(`2001:db8:7:${(n * 256).toString(16)}::1`, 5)).filter(Boolean);
+  assert.equal(office.length, 12, "a /48 gets four times as many");
 });
 
 test("a visitor cannot make up an address", () => {

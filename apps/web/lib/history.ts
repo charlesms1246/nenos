@@ -1,6 +1,6 @@
 import "server-only";
-import { getBase58Encoder, type Address } from "@solana/kit";
-import { findSeatPda, getSetHolderInstructionDataDecoder, NENOS_PROGRAM_ADDRESS, SET_HOLDER_DISCRIMINATOR } from "@nenos/client";
+import type { Address } from "@solana/kit";
+import { findSeatPda, getSetHolderInstructionDataDecoder, readCalls, SET_HOLDER_DISCRIMINATOR } from "@nenos/client";
 import { rpc, type Company, type Seat } from "./company.ts";
 import { getPlacer, savePlacer } from "./db.ts";
 
@@ -28,18 +28,9 @@ export async function whoPlaced(company: Company, seat: Seat): Promise<string | 
   return null;
 }
 
-async function lastPlacement(signature: Parameters<typeof rpc.getTransaction>[0], seat: Address): Promise<{ holder: string; by: string } | null> {
-  const tx = await rpc.getTransaction(signature, { encoding: "json", commitment: "confirmed", maxSupportedTransactionVersion: 0 }).send();
-  if (!tx) throw new Error("a transaction of this seat could not be read");
-  const { message } = tx.transaction;
-  const keys = [...message.accountKeys, ...(tx.meta?.loadedAddresses?.writable ?? []), ...(tx.meta?.loadedAddresses?.readonly ?? [])];
-  // A multisig owner makes the change inside another program's call, so inner instructions count too.
-  const all = message.instructions.flatMap((ix, i) => [ix, ...(tx.meta?.innerInstructions ?? []).filter((g) => g.index === i).flatMap((g) => g.instructions)]);
-  for (const ix of all.reverse()) {
-    if (keys[ix.programIdIndex] !== NENOS_PROGRAM_ADDRESS || keys[ix.accounts[2]] !== seat) continue;
-    const data = getBase58Encoder().encode(ix.data);
-    if (!SET_HOLDER_DISCRIMINATOR.every((byte, i) => data[i] === byte)) continue;
-    return { holder: getSetHolderInstructionDataDecoder().decode(data).holder, by: keys[ix.accounts[0]] };
-  }
-  return null;
+async function lastPlacement(signature: Parameters<typeof readCalls>[1], seat: Address): Promise<{ holder: string; by: string } | null> {
+  const calls = await readCalls(rpc, signature);
+  if (!calls) throw new Error("a transaction of this seat could not be read");
+  const placed = calls.findLast((c) => c.accounts[2]?.address === seat && SET_HOLDER_DISCRIMINATOR.every((byte, i) => c.data[i] === byte));
+  return placed ? { holder: getSetHolderInstructionDataDecoder().decode(placed.data).holder, by: placed.accounts[0].address } : null;
 }

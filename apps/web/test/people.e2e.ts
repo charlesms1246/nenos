@@ -123,7 +123,15 @@ describe("people", { concurrency: true }, () => {
     assert.equal(await priya.getByText("is not finished").count(), 0);
 
     await place(priya, "Noor Haddad", (await generateKeyPairSigner()).address);
-    assert.match(await priya.locator(".badge").innerText(), /NWND-0001\.2$/);
+    assert.match(await priya.locator(".title .badge").innerText(), /NWND-0001\.2$/);
+    // What Maya bought stays with Maya, not with the next person.
+    const earlier = priya.locator("#earlier");
+    await earlier.getByText("Maya Lindqvist").waitFor();
+    await earlier.getByRole("cell", { name: "Trainline London" }).waitFor();
+    await priya.getByText("There is no virtual card in this seat yet.").waitFor();
+    const file = await priya.request.get(new URL((await earlier.getByRole("link", { name: "Download as CSV" }).getAttribute("href"))!, on.site).href);
+    assert.match(await file.text(), /Trainline London.*"NWND-0001\.1","Sales lead","Maya Lindqvist"/);
+    await on.shoot(priya, "earlier");
     assert.equal(await loaded(), before + 7346 + 2106, // $70 and $20 on an online card: 3.8% + $0.10 to Vibed, 1% to us
       "the seat keeps what was loaded, and counts the team's load made in between");
     await priya.goto(`${on.site}/${on.north.org}`);

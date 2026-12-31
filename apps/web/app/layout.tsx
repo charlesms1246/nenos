@@ -21,7 +21,7 @@ export default async function Layout({ children }: { children: React.ReactNode }
         <footer>{process.env.VIBED_STANDIN === "1"
           ? "The virtual cards here come from a stand-in for Vibed, not from Vibed itself."
           : "The virtual cards come from Vibed's sandbox, where a test call settles each payment."}</footer>
-        {demo && <DemoBar wallet={wallet} />}
+        {demo && <DemoBar wallet={wallet} at={Date.now()} />}
       </body>
     </html>
   );

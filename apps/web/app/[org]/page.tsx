@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Fragment } from "react";
+import { Fragment, Suspense } from "react";
 import Link from "next/link";
 import { Copy } from "../../components/copy.tsx";
 import { Bar } from "../../components/bars.tsx";
@@ -36,12 +36,33 @@ async function getRisk(company: Company) {
   return { cards, debt, canLeave, total: cards + debt + canLeave };
 }
 
+/** Every card is asked for its balance, so the rest of the page does not wait for this. */
+async function Risk({ company }: { company: Company }) {
+  const risk = await getRisk(company).catch(() => null);
+  const stranded = getStranded(company.org).reduce((sum, amount) => sum + (toUnits(amount) ?? 0n), 0n);
+  return (
+    <section className="panel">
+      <h2>At risk now</h2>
+      {risk ? (
+        <>
+          <p className="figure num">{dollars(risk.total)}</p>
+          <dl className="price">
+            <dt>On virtual cards</dt><dd>{dollars(risk.cards)}</dd>
+            <dt>Can still leave the vault this month</dt><dd>{dollars(risk.canLeave)}</dd>
+            <dt>Owed back to you{risk.debt > 0n && ", pending"}</dt><dd>{dollars(risk.debt)}</dd>
+          </dl>
+        </>
+      ) : <p className="bad">The card balances could not be read, so this figure is not known right now.</p>}
+      {stranded > 0n && <p className="muted">Not counted: {dollars(stranded)} left on the frozen cards of people who were removed. It cannot be moved back.</p>}
+      <p className="muted">If your owner key or our program's upgrade key is stolen: everything in the vault.</p>
+    </section>
+  );
+}
+
 export default async function CompanyPage({ params }: { params: Promise<{ org: string }> }) {
   const { company, wallet, isOwner, shell } = await getViewer((await params).org);
   const top = company.seats[0];
   const seesAll = isOwner || top.holder === wallet;
-  const risk = seesAll ? await getRisk(company).catch(() => null) : null;
-  const stranded = getStranded(company.org).reduce((sum, amount) => sum + (toUnits(amount) ?? 0n), 0n);
   const scale = company.seats.reduce((most, s) => (s.limit > most ? s.limit : most), 1n);
   const short = company.balance < top.left;
 
@@ -96,21 +117,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ org: s
             <details><summary>Add USDC</summary><p>Send USDC on Solana to the vault:</p><p className="key">{company.vault}</p></details>
           </section>
           {seesAll && (
-            <section className="panel">
-              <h2>At risk now</h2>
-              {risk ? (
-                <>
-                  <p className="figure num">{dollars(risk.total)}</p>
-                  <dl className="price">
-                    <dt>On virtual cards</dt><dd>{dollars(risk.cards)}</dd>
-                    <dt>Can still leave the vault this month</dt><dd>{dollars(risk.canLeave)}</dd>
-                    <dt>Owed back to you{risk.debt > 0n && ", pending"}</dt><dd>{dollars(risk.debt)}</dd>
-                  </dl>
-                </>
-              ) : <p className="bad">The card balances could not be read, so this figure is not known right now.</p>}
-              {stranded > 0n && <p className="muted">Not counted: {dollars(stranded)} left on the frozen cards of people who were removed. It cannot be moved back.</p>}
-              <p className="muted">If your owner key or our program's upgrade key is stolen: everything in the vault.</p>
-            </section>
+            <Suspense fallback={<section className="panel"><h2>At risk</h2><p className="muted">Reading the balance of every card</p></section>}><Risk company={company} /></Suspense>
           )}
           {isOwner && (
             <section className="panel">
