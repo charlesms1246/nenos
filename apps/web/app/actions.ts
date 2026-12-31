@@ -4,13 +4,14 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { isAddress } from "@solana/kit";
 import { approverOf, belongs, forgetCompany, getCompany, isAbove, rpc, short, type Company } from "../lib/company.ts";
-import { cleanName, dropPush, finishRemoval, getPush, getRemoval, getRequest, requestDeclined, requestSigned, saveBought, saveOnTheWay, savePerson, savePush, saveRemoval, saveAnswer, saveDraft, saveRequest, saveTitle, useDraft } from "../lib/db.ts";
+import { answerInvite, cleanName, dropInvite, dropPush, finishRemoval, getPush, getRemoval, getRequest, requestDeclined, requestSigned, saveAnswer, saveBought, saveDraft, saveOnTheWay, savePerson, savePush, saveRemoval, saveRequest, saveTitle, useDraft } from "../lib/db.ts";
 import { findBought, type Which } from "../lib/bought.ts";
 import { CATEGORIES } from "../lib/categories.ts";
 import { checkToSign, startCheck } from "../lib/check.ts";
 import { whoPlaced } from "../lib/history.ts";
 import { demoOn } from "../lib/demo.ts";
 import { fewAtOnce } from "../lib/few.ts";
+import { INVITE_LASTS, makeInvite, openInvite } from "../lib/invite.ts";
 import { settled } from "../lib/settled.ts";
 import { toUnits } from "../lib/money.ts";
 import { lookSoon, pushKey } from "../lib/notices.ts";
@@ -289,3 +290,30 @@ export const turnNoticesOn = async (org: string, address: string) => result(asyn
   return null;
 });
 export const turnNoticesOff = async () => result(async () => (await noticesOnlyFor(null), null));
+
+// ---- inviting someone to an empty seat. A link gives no rights: someone above still compares the address and signs.
+async function emptySeat(org: string, seat: number) {
+  seatUrl(org, seat);
+  const { company, wallet } = await member(org);
+  if (!company.seats[seat] || !isAbove(company, wallet, seat)) throw new Refused("Only someone above this seat can invite a person to it.");
+  if (company.seats[seat].holder) throw new Refused("Someone is in this seat already.");
+  return { company, wallet };
+}
+export const invite = async (org: string, seat: number) => result(async () => {
+  const { company, wallet } = await emptySeat(org, seat);
+  return makeInvite(company, seat, wallet);
+});
+export const endInvite = async (org: string, seat: number) => result(async () => {
+  await emptySeat(org, seat);
+  dropInvite(org, seat);
+  return null;
+});
+export const acceptInvite = async (secret: string, name: string) => result(async () => {
+  const [session, found] = await Promise.all([getSession(), openInvite(String(secret))]);
+  if (!session) throw new Refused("Your sign-in has ended. Reload the page to sign in again.");
+  if (!found?.open) throw new Refused("This invite has ended. Ask for a new one.");
+  const clean = cleanName(name);
+  if (!clean) throw new Refused("Write your name.");
+  if (!answerInvite(found.invite.hash, session.wallet, clean, Date.now() + INVITE_LASTS)) throw new Refused("Someone has answered this invite already. If it was not you, tell the person who sent it.");
+  return null;
+});

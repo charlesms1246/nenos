@@ -3,9 +3,9 @@ import { useEffect, useState } from "react";
 import { readDemo } from "../lib/demo-store.ts";
 
 /** Asks for a person and their wallet, and makes sure that the whole address was compared with them. */
-export function AddressCheck({ own }: { own?: string }) {
-  const [name, setName] = useState("");
-  const [holder, setHolder] = useState("");
+export function AddressCheck({ own, invited }: { own?: string; invited?: { name: string; wallet: string } | null }) {
+  const [name, setName] = useState(invited?.name ?? "");
+  const [holder, setHolder] = useState(invited?.wallet ?? "");
   // In the public trial, the made-up person who has no seat yet.
   const [spare, setSpare] = useState<{ name: string; address: string } | null>(null);
   useEffect(() => setSpare(readDemo()?.people.find((p) => p.seat === null) ?? null), []);

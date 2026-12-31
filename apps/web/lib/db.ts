@@ -49,6 +49,10 @@ const open = () => {
     create table if not exists push (id text primary key, wallet text not null, address text not null unique) strict;
     create table if not exists on_the_way (id text primary key, at integer not null) strict;
     create table if not exists told (id text not null, wallet text not null, at integer not null, primary key (id, wallet)) strict;
+
+    create table if not exists invite (
+      hash text primary key, org text not null, seat integer not null, seq integer not null, by text not null, ends integer not null, wallet text, name text, unique (org, seat)
+    ) strict;
   `);
   // For databases made before this column.
   if (!db.prepare("select 1 from pragma_table_info('removal') where name = 'ended'").get()) db.exec("alter table removal add column ended integer not null default 0");
@@ -210,3 +214,18 @@ export function getOnTheWay(): string[] {
   return (db().prepare("select id from on_the_way").all() as { id: string }[]).map((r) => r.id);
 }
 export const arrivedOrOver = (id: string) => db().prepare("delete from on_the_way where id = ?").run(id);
+
+// ---- links that invite someone to an empty seat
+/** `seq` is how many people the seat had. `wallet` and `name` come from the person who answered. */
+export interface InviteRow { hash: string; org: string; seat: number; seq: number; by: string; ends: number; wallet: string | null; name: string | null }
+/** A new one takes the place of the last one for this seat. */
+export const saveInvite = (i: Omit<InviteRow, "wallet" | "name">) => {
+  db().prepare("delete from invite where ends < ?").run(Date.now());
+  db().prepare("insert or replace into invite (hash, org, seat, seq, by, ends) values (?, ?, ?, ?, ?, ?)").run(i.hash, i.org, i.seat, i.seq, i.by, i.ends);
+};
+export const getInvite = (hash: string) => db().prepare("select * from invite where hash = ?").get(hash) as InviteRow | undefined;
+export const getInviteTo = (org: string, seat: number) => db().prepare("select * from invite where org = ? and seat = ?").get(org, seat) as InviteRow | undefined;
+/** False when somebody else was first. */
+export const answerInvite = (hash: string, wallet: string, name: string, ends: number) =>
+  db().prepare("update invite set wallet = ?, name = ?, ends = ? where hash = ? and wallet is null").run(wallet, name, ends, hash).changes === 1;
+export const dropInvite = (org: string, seat: number) => db().prepare("delete from invite where org = ? and seat = ?").run(org, seat);

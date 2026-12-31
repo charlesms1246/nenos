@@ -83,14 +83,14 @@ function readTerms(form: FormData) {
   return { limit, signMax, canManage: form.get("canManage") === "on" };
 }
 
-export function SeatTools({ org, wallet, seat, below, above, places }: Tools & { above: boolean }) {
+export function SeatTools({ org, wallet, seat, below, above, places, invited }: Tools & { above: boolean; invited: { name: string; wallet: string } | null }) {
   const shared = { org, wallet };
   return (
     <div className="row">
       {above && seat.empty && (
         <ChangeDialog {...shared} opener="Place someone" title={`Place someone in ${seat.title}`} submit="Sign and place"
           read={(form) => ({ change: { kind: "setHolder", seat: seat.id, holder: String(form.get("holder")).trim(), until: endOf(String(form.get("lastDay"))) }, label: String(form.get("name")) })}>
-          <AddressCheck />
+          <AddressCheck key={invited?.wallet} invited={invited} />
           <LastDay />
         </ChangeDialog>
       )}

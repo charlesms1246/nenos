@@ -4,12 +4,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Bar, Limits } from "../../../../components/bars.tsx";
 import { FreezeButton, FreezeBranch } from "../../../../components/card-tools.tsx";
+import { Invite } from "../../../../components/invite.tsx";
 import { Person } from "../../../../components/person.tsx";
 import { Unfinished } from "../../../../components/unfinished.tsx";
 import { Purchases, type Of } from "../../../../components/purchases.tsx";
 import { Repeating } from "../../../../components/repeating.tsx";
 import { SeatTools } from "../../../../components/seat-tools.tsx";
 import { Shell } from "../../../../components/shell.tsx";
+import { inviteTo } from "../../../../lib/invite.ts";
 import { openRemovals } from "../../../../lib/removal.ts";
 import { isAbove, limitsOf, manages, placesFor, type Seat } from "../../../../lib/company.ts";
 import { getNames } from "../../../../lib/db.ts";
@@ -30,6 +32,7 @@ export default async function SeatPage({ params, searchParams }: { params: Promi
   if (!seat) notFound();
 
   const above = isAbove(company, wallet, seat.id);
+  const sent = above && !seat.holder ? inviteTo(company, seat.id) : null;
   const seesCard = above || isOwner || seat.holder === wallet;
   // Not waited for here: the rest of the page comes from one read of the chain.
   const view = seesCard ? getCard(org, seat.id).catch(() => null) : null;
@@ -52,7 +55,7 @@ export default async function SeatPage({ params, searchParams }: { params: Promi
         <h1>{seat.title}</h1>
         <p><Person name={seat.person} seat={seat.id} /> <span className="badge">{seat.holder ? seat.badge : seat.badge.replace(/\.\d+$/, "")}</span></p>
         {(above || (manages(seat, wallet) && seat.holder === wallet)) && (
-          <SeatTools org={org} wallet={wallet} above={above} below={allBelow} places={above ? placesFor(company, wallet, seat).map(({ id, title }) => ({ id, title })) : []}
+          <SeatTools org={org} wallet={wallet} above={above} invited={sent?.wallet ? { name: sent.name!, wallet: sent.wallet } : null} below={allBelow} places={above ? placesFor(company, wallet, seat).map(({ id, title }) => ({ id, title })) : []}
             seat={{ id: seat.id, title: seat.title, limit: plain(seat.limit), signMax: plain(seat.signMax), canManage: seat.canManage, active: seat.active, empty: !seat.holder, open: seat.open, seq: seat.holderSeq, person: seat.person, lastDay: lastDayOf(seat.until) }} />
         )}
       </div>
@@ -62,6 +65,7 @@ export default async function SeatPage({ params, searchParams }: { params: Promi
 
       <div className="split">
         <div className="stack">
+          {above && !seat.holder && <Invite org={org} seat={seat.id} title={seat.title} sent={sent && { name: sent.name, until: new Date(sent.ends).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" }) }} />}
           <section className="panel">
             <h2>{dollars(seat.left)} can still be loaded this month</h2>
             <Limits rows={limitsOf(company, seat)} />
