@@ -11,14 +11,14 @@ export const CHANGE = { timeout: 45_000 }; // a change is shown once Solana has 
 export const cents = (text: string) => Math.round(Number(text.replace(/[^\d.]/g, "")) * 100);
 
 /** `shift` moves every port, so that test files can run side by side. The card service tests use shifts below 1000. */
-export async function startSite(shift: number, { empty = false, companies = 0 } = {}) {
+export async function startSite(shift: number, { empty = false, companies = 0, env = {} as Record<string, string> } = {}) {
   const north = await startNorthwind({ shift, fast: true, empty: empty || companies > 0 });
   const demo = companies ? await startDemo(north.local, companies, 4050 + shift) : null;
   const site = `http://127.0.0.1:${3190 + shift}`;
   const refusing = new Set<string>();
   const blocked: string[] = [];
   const web = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", `${3190 + shift}`, "-H", "127.0.0.1"], {
-    cwd: new URL("..", import.meta.url).pathname, env: { ...process.env, ...north.env, ...demo?.env }, stdio: ["ignore", "pipe", "inherit"],
+    cwd: new URL("..", import.meta.url).pathname, env: { ...process.env, ...north.env, ...demo?.env, ...env }, stdio: ["ignore", "pipe", "inherit"],
   });
   const stopAll = async () => { web.kill(); demo?.stop(); await north.stop(); };
   try {

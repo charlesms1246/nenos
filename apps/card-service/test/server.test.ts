@@ -350,3 +350,12 @@ test("showing many cards reads the company once, and never decides about details
   await new Promise((done) => setTimeout(done, 1050));
   assert.equal((await call(member, "GET", `${url}/card`)).status, 403);
 });
+
+test("the state of a load is told without a sign-in, and nothing else about it", async () => {
+  await c.card();
+  const id = randomUUID();
+  await tap(c, id, "10");
+  assert.deepEqual(await call(null, "GET", `/loads/${id}/state`), { status: 200, state: "sent" });
+  assert.equal((await call(null, "GET", `/loads/${id}`)).status, 401);
+  assert.equal((await call(null, "GET", `/loads/${randomUUID()}/state`)).status, 404);
+});

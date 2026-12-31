@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Approval } from "../../../components/approval.tsx";
+import { Notices } from "../../../components/notices.tsx";
 import { Person } from "../../../components/person.tsx";
 import { Shell } from "../../../components/shell.tsx";
 import { limitsOf } from "../../../lib/company.ts";
@@ -41,6 +42,7 @@ export default async function Approvals({ params }: { params: Promise<{ org: str
             </section>
           );
         })}
+        <Notices org={org} wallet={wallet} />
       </div>
     </Shell>
   );

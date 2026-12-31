@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CardSecrets, FreezeButton } from "../../../components/card-tools.tsx";
 import { LoadCard, Watch } from "../../../components/load.tsx";
+import { Notices } from "../../../components/notices.tsx";
 import { Purchases } from "../../../components/purchases.tsx";
 import { Mark, Shell } from "../../../components/shell.tsx";
 import { approverOf, limitsOf, type Company } from "../../../lib/company.ts";
@@ -67,6 +68,7 @@ export default async function MyCard({ params, searchParams }: { params: Promise
           {card?.frozen && <p className="notice">{card.frozenBy === "above" ? "Someone above you froze this card. Ask them to unfreeze it." : "This card is frozen. New payments are blocked and it cannot be loaded."}</p>}
           {!seat.open && <p className="notice">A seat above you, or yours, is closed. You cannot load until it is reopened.</p>}
           {view?.card && <section className="panel"><h2>Card activity</h2><Purchases view={view} csv={`/${org}/seats/${seat.id}/activity.csv`} of={{ org, seat: seat.id, seq: seat.holderSeq, wallet, change: true }} /></section>}
+          <Notices org={org} wallet={wallet} />
         </div>
         {(card || shown.length > 0) && <aside>
           {card && (

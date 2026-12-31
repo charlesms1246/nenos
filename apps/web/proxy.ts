@@ -8,7 +8,7 @@ export function proxy(request: NextRequest) {
     "default-src 'none'", `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'", // widths of the budget bars
     "img-src 'self' data:", // wallets give their icon as data
-    "font-src 'self'", `connect-src 'self'${dev ? " ws:" : ""}`, "form-action 'self'", "base-uri 'none'", "frame-ancestors 'none'",
+    "font-src 'self'", `connect-src 'self'${dev ? " ws:" : ""}`, "form-action 'self'", "base-uri 'none'", "worker-src 'self'", "frame-ancestors 'none'",
   ].join("; ");
   const headers = new Headers(request.headers);
   headers.set("content-security-policy", policy);

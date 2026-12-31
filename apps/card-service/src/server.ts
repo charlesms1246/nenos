@@ -148,6 +148,13 @@ export function createService(d: {
       if (path.length === 1) return access.open(await access.confirm(String(body.message), bytes(body.signature, "The signature"), "signin"));
     }
 
+    // For the site's notices, which go out when nobody is signed in. The id is random, and only the state is told.
+    if (call === "GET loads" && path[2] === "state") {
+      const r = store.request(uuid(path[1]));
+      if (!r) throw new Refused("Unknown request.", 404);
+      return { state: r.state };
+    }
+
     const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "";
     const me = access.wallet(token);
 

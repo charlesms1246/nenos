@@ -1,9 +1,10 @@
 "use server";
+import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { isAddress } from "@solana/kit";
 import { approverOf, belongs, forgetCompany, getCompany, isAbove, rpc, short, type Company } from "../lib/company.ts";
-import { cleanName, finishRemoval, getRemoval, getRequest, requestDeclined, requestSigned, saveBought, savePerson, saveRemoval, saveAnswer, saveDraft, saveRequest, saveTitle, useDraft } from "../lib/db.ts";
+import { cleanName, dropPush, finishRemoval, getPush, getRemoval, getRequest, requestDeclined, requestSigned, saveBought, saveOnTheWay, savePerson, savePush, saveRemoval, saveAnswer, saveDraft, saveRequest, saveTitle, useDraft } from "../lib/db.ts";
 import { findBought, type Which } from "../lib/bought.ts";
 import { CATEGORIES } from "../lib/categories.ts";
 import { checkToSign, startCheck } from "../lib/check.ts";
@@ -12,8 +13,10 @@ import { demoOn } from "../lib/demo.ts";
 import { fewAtOnce } from "../lib/few.ts";
 import { settled } from "../lib/settled.ts";
 import { toUnits } from "../lib/money.ts";
+import { lookSoon, pushKey } from "../lib/notices.ts";
+import { goodAddress } from "../lib/push.ts";
 import { closeCards, removedInside, stillSits } from "../lib/removal.ts";
-import { callService, COOKIE, getSession, ServiceError, getCard, type Load, type LoadAnswer } from "../lib/service.ts";
+import { callService, COOKIE, PUSH_COOKIE, getSession, ServiceError, getCard, type Load, type LoadAnswer } from "../lib/service.ts";
 import { noteEndedNow, waitingFor } from "../lib/viewer.ts";
 
 type Result<T> = { ok: T; error?: undefined } | { ok?: undefined; error: string };
@@ -41,12 +44,22 @@ function seatUrl(org: unknown, seat: unknown): string {
 export const startSignIn = async (wallet: string) => result(() => callService<{ message: string }>("POST", "/signin/challenge", { wallet }));
 
 export const finishSignIn = async (message: string, signature: string) => result(async () => {
-  const { token, expiresAt } = await callService<{ token: string; expiresAt: number }>("POST", "/signin", { message, signature });
+  const { token, wallet, expiresAt } = await callService<{ token: string; wallet: string; expiresAt: number }>("POST", "/signin", { message, signature });
+  await noticesOnlyFor(wallet);
   (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: "/", expires: new Date(expiresAt) });
   return null;
 });
 
+/** Ends the notices in this browser when they are for somebody else. */
+async function noticesOnlyFor(wallet: string | null) {
+  const jar = await cookies(), id = jar.get(PUSH_COOKIE)?.value;
+  if (!id || (wallet !== null && getPush(id)?.wallet === wallet)) return;
+  dropPush(id);
+  jar.delete(PUSH_COOKIE);
+}
+
 export async function signOut() {
+  await noticesOnlyFor(null);
   await callService("DELETE", "/session").catch(() => {});
   (await cookies()).delete(COOKIE);
 }
@@ -78,6 +91,7 @@ async function askForLoad(company: Company, input: LoadInput) {
   });
   if (!saved) throw new Refused("This request was already used for something else. Reload the page.");
   if (answer.status === "sign") return answer;
+  lookSoon();
   const approver = approverOf(company, seat.id, toUnits(answer.total) ?? 0n);
   return { ...answer, approver: approver ? `${approver.person} (${approver.title})` : "a manager above" };
 }
@@ -86,6 +100,7 @@ export const startLoad = async (input: LoadInput) => result(async () => askForLo
 export const submitLoad = async (id: string, tx: string) => result(async () => {
   const load = await callService<Load>("POST", `/loads/${uuid(id)}/submit`, { tx });
   requestSigned(id);
+  if (pushKey()) saveOnTheWay(id);
   return load;
 });
 
@@ -261,3 +276,16 @@ export const saveNote = async (which: Which, note: string, category: string) => 
   saveBought(which, note, category);
   return null;
 });
+
+// ---- browser notices
+export const turnNoticesOn = async (org: string, address: string) => result(async () => {
+  const { wallet } = await member(org);
+  if (!pushKey()) throw new Refused("Notices are switched off here.");
+  if (!goodAddress(address)) throw new Refused("Your browser gave an address that we cannot use.");
+  await noticesOnlyFor(null);
+  const id = randomUUID();
+  savePush({ id, wallet, address });
+  (await cookies()).set(PUSH_COOKIE, id, { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 365 * 86_400 });
+  return null;
+});
+export const turnNoticesOff = async () => result(async () => (await noticesOnlyFor(null), null));

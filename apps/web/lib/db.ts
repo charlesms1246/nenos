@@ -46,6 +46,9 @@ const open = () => {
       id text primary key, org text not null, card text not null, purchase text not null, added_by text not null, type text not null, size integer not null,
       unique (org, card, purchase)
     ) strict;
+    create table if not exists push (id text primary key, wallet text not null, address text not null unique) strict;
+    create table if not exists on_the_way (id text primary key, at integer not null) strict;
+    create table if not exists told (id text not null, wallet text not null, at integer not null, primary key (id, wallet)) strict;
   `);
   // For databases made before this column.
   if (!db.prepare("select 1 from pragma_table_info('removal') where name = 'ended'").get()) db.exec("alter table removal add column ended integer not null default 0");
@@ -181,3 +184,29 @@ export function reserveReceipt(r: ReceiptRow): true | "taken" | "full" {
   return true;
 }
 export const dropReceipt = (id: string) => db().prepare("delete from receipt where id = ?").run(id);
+
+// ---- browser notices
+const BROWSERS = 5;
+export interface Push { id: string; wallet: string; address: string }
+export const getPush = (id: string) => db().prepare("select * from push where id = ?").get(id) as Push | undefined;
+export const getPushes = (wallet: string) => db().prepare("select * from push where wallet = ?").all(wallet) as unknown as Push[];
+/** One browser wakes for one person, the last who switched it on. A person has a few browsers, and the oldest makes room. */
+export function savePush(p: Push) {
+  db().prepare("delete from push where address = ?").run(p.address);
+  db().prepare("insert into push values (?, ?, ?)").run(p.id, p.wallet, p.address);
+  db().prepare("delete from push where wallet = ?1 and id not in (select id from push where wallet = ?1 order by rowid desc limit ?2)").run(p.wallet, BROWSERS);
+}
+export const dropPush = (id: string) => db().prepare("delete from push where id = ?").run(id);
+/** Requests of every company that wait for someone. */
+export const getAllWaiting = () => db().prepare("select * from request where needs_approval = 1 and declined_by is null and created_at > ?").all(Date.now() - WAIT) as unknown as LoadRow[];
+/** True the first time only. */
+export function tellOnce(id: string, wallet: string): boolean {
+  db().prepare("delete from told where at < ?").run(Date.now() - 2 * WAIT);
+  return db().prepare("insert or ignore into told values (?, ?, ?)").run(id, wallet, Date.now()).changes === 1;
+}
+export const saveOnTheWay = (id: string) => db().prepare("insert or ignore into on_the_way values (?, ?)").run(id, Date.now());
+export function getOnTheWay(): string[] {
+  db().prepare("delete from on_the_way where at < ?").run(Date.now() - WAIT);
+  return (db().prepare("select id from on_the_way").all() as { id: string }[]).map((r) => r.id);
+}
+export const arrivedOrOver = (id: string) => db().prepare("delete from on_the_way where id = ?").run(id);

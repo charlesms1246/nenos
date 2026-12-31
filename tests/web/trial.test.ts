@@ -19,7 +19,7 @@ let north: Awaited<ReturnType<typeof startNorthwind>>, demo: Awaited<ReturnType<
 before(async () => {
   north = await startNorthwind({ shift: SHIFT, fast: true, empty: true });
   demo = await startDemo(north.local, 2, 4050 + SHIFT);
-  web = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", `${3190 + SHIFT}`, "-H", "127.0.0.1"], { cwd: app, env: { ...process.env, ...north.env, ...demo.env } });
+  web = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", `${3190 + SHIFT}`, "-H", "127.0.0.1"], { cwd: app, env: { ...process.env, ...north.env, ...demo.env, PUSH_KEY: Buffer.alloc(32, 7).toString("base64url"), PUSH_CONTACT: "https://nenos.example" } });
   let output = "";
   await new Promise<void>((ready, fail) => {
     for (const s of [web.stdout!, web.stderr!]) s.on("data", (d) => { output += d; if (/Ready/.test(output)) ready(); });
@@ -76,6 +76,8 @@ test("two visitors get different companies and keys, and neither can see, sign i
     assert.equal(res.status, 404);
     assert.match(await res.text(), /switched off in the trial/);
   }
+  // Browser notices are off here, even with a key.
+  assert.match((await act("turnNoticesOn", [b.org, "https://push.example.com/b"], { cookie })).answer.error, /switched off/);
   assert.match((await act("saveNote", [which, "x", ""], { cookie })).answer.error, /Only the person whose card/);
   assert.match(await (await fetch(`${site}/${b.org}/seats/1`, { headers: { cookie } })).text(), /purchases have(<!-- -->)? no (<!-- -->)?note/);
   // Anyone may ask for the text to sign. Signing it as B removes nobody in A's company.

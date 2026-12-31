@@ -5,6 +5,8 @@ import type { Purchase } from "./csv.ts";
 
 const URL_BASE = process.env.CARD_SERVICE_URL ?? "http://127.0.0.1:4020";
 export const COOKIE = "nenos";
+/** Names the notices of this browser, so that signing out ends them. */
+export const PUSH_COOKIE = "nenos-push";
 
 /** A refusal with a sentence that can be shown to the person. */
 export class ServiceError extends Error {

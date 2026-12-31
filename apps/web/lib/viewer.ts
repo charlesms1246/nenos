@@ -1,16 +1,17 @@
 import "server-only";
 import { notFound, redirect } from "next/navigation";
 import { approverOf, belongs, getCompany, rpc, short, type Company } from "./company.ts";
-import { getWaiting } from "./db.ts";
+import { getWaiting, type LoadRow } from "./db.ts";
 import { noteEnded } from "./ended.ts";
 import { toUnits } from "./money.ts";
 import { getSession } from "./service.ts";
 
-/** Loads this person is the nearest one to approve. When a manager leaves, theirs move up by themselves. */
-export const waitingFor = (company: Company, wallet: string) => getWaiting(company.org).filter((r) => {
+/** The nearest person who may approve this load. When a manager leaves, theirs move up by themselves. */
+export const waitsFor = (company: Company, r: LoadRow) => {
   const seat = company.seats[r.seat];
-  return seat?.holder && seat.holderSeq === r.seq && seat.open && approverOf(company, r.seat, toUnits(r.total) ?? 0n)?.holder === wallet;
-});
+  return seat?.holder && seat.holderSeq === r.seq && seat.open ? approverOf(company, r.seat, toUnits(r.total) ?? 0n)?.holder ?? null : null;
+};
+export const waitingFor = (company: Company, wallet: string) => getWaiting(company.org).filter((r) => waitsFor(company, r) === wallet);
 
 /** Goes on when it fails: a page must not depend on it. */
 export const noteEndedNow = (company: Company) => noteEnded(company, blockTime).catch((error: Error) => console.error("an ended time could not be written down:", error.message));
