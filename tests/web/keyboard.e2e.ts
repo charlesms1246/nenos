@@ -1,4 +1,4 @@
-// The public trial by keyboard alone, on a wide and a narrow screen: from the first page to the approval by the new manager.
+// The public trial by keyboard alone, on a wide and a narrow screen: from the first page to the new person in the seat.
 // Run `pnpm build` in apps/web first. CHROMIUM names a Chromium-based browser. Ports are moved by 2500. SAY=1 prints each stop.
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -46,14 +46,6 @@ for (const width of [1440, 390]) test(`the whole trial by keyboard at ${width} p
 
   await page.goto(on.site);
   await press(button("Try it with test money"), "Try it");
-  await go("Open Maya's seat");
-  await press(page.getByRole("link", { name: "Remove Maya Lindqvist" }), "Remove Maya");
-  await press(button("Sign and stop their loads"), "Stop loads");
-  await press(button("Sign and empty the seat"), "Empty the seat");
-  await page.getByRole("heading", { name: "The seat was emptied" }).waitFor(CHANGE);
-  await press(button("Empty 1 seat"), "Empty Dario's seat");
-  await press(button("Keep everyone listed and finish"), "Finish");
-
   // Sam's load.
   await go("Open Sam's card as Sam");
   const amount = page.getByLabel("Amount to put on the card"), figure = page.locator("aside .figure");
@@ -65,8 +57,27 @@ for (const width of [1440, 390]) test(`the whole trial by keyboard at ${width} p
   await press(button("Sign and load"), "Sign and load");
   await page.waitForFunction((want) => Math.round(Number(document.querySelector("aside .figure")?.textContent!.replace(/[^\d.]/g, "")) * 100) === want, had + 5000, CHANGE);
 
+  // Sam asks for more than Sam may sign for, and Maya signs.
+  await button("See the full price").waitFor(CHANGE); // it says so while the load before is on its way
+  await reach(amount, "Amount");
+  await page.keyboard.type("100");
+  await page.keyboard.press("Enter");
+  await page.getByText("It was sent to Maya Lindqvist (Sales lead).").waitFor();
+  await go("Open the request as Maya");
+  await page.getByRole("heading", { name: "Approvals" }).waitFor();
+  await press(button("See the full price"), "See the full price");
+  await press(button("Sign and load"), "Maya signs");
+
+  // Maya leaves.
+  await go("Open Maya's seat as Priya");
+  await press(page.getByRole("link", { name: "Remove Maya Lindqvist" }), "Remove Maya");
+  await press(button("Sign and stop their loads"), "Stop loads");
+  await press(button("Sign and empty the seat"), "Empty the seat");
+  await page.getByRole("heading", { name: "The seat was emptied" }).waitFor(CHANGE);
+  await press(button("Empty 1 seat"), "Empty Dario's seat");
+  await press(button("Keep everyone listed and finish"), "Finish");
+
   // Leo takes the seat.
-  await go("Open the empty seat as Priya");
   const place = button("Place someone");
   await press(place, "Place someone");
   const dialog = page.getByRole("dialog");
@@ -78,19 +89,8 @@ for (const width of [1440, 390]) test(`the whole trial by keyboard at ${width} p
   await press(dialog.getByLabel("confirmed this whole address"), "Compared", "Space");
   await press(dialog.getByRole("button", { name: "Sign and place" }), "Sign and place");
   await page.locator(".badge", { hasText: "NWND-0001.2" }).waitFor(CHANGE);
-
-  // Sam asks for more than Sam may sign for, and Leo signs.
-  await go("Open Sam's card as Sam");
-  await reach(amount, "Amount");
-  await page.keyboard.type("100");
-  await page.keyboard.press("Enter");
-  await page.getByText("It was sent to Leo Marchetti (Sales lead).").waitFor();
-  await go("Open the request as Leo");
-  await page.getByRole("heading", { name: "Approvals" }).waitFor();
-  await press(button("See the full price"), "See the full price");
-  await press(button("Sign and load"), "Leo signs");
   await bar.getByText("That was it").waitFor(CHANGE);
   // The money is on Sam's card.
-  await press(bar.getByRole("button", { name: "Sam" }), "Sam");
+  await press(bar.getByRole("button", { name: "Sam", exact: true }), "Sam");
   await page.waitForFunction((want) => Math.round(Number(document.querySelector("aside .figure")?.textContent!.replace(/[^\d.]/g, "")) * 100) === want, had + 15000, CHANGE);
 });

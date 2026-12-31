@@ -10,13 +10,13 @@ const wallets = () => import("../lib/demo-wallet.ts");
 
 /** The number is where the company stands on the chain. See demoStep. */
 const STEPS: { as?: string; go?: string; at?: string; text: string }[] = [
-  { as: "Priya", go: "Open Maya's seat", at: "/seats/1", text: "Maya runs sales and was just fired. Remove Maya." },
+  { as: "Sam", go: "Open Sam's card", at: "/card", text: "Sam is a sales rep. Load $50 on Sam's card: every limit above Sam is checked first." },
+  { as: "Sam", go: "Open Sam's card", at: "/card", text: "Now ask for $100. That is more than Sam may sign for, so it goes to Maya, the sales lead." },
+  { as: "Maya", go: "Open the request", at: "/approvals", text: "Sam's request waits for Maya. Look at the full price, then sign it as Maya." },
+  { as: "Priya", go: "Open Maya's seat", at: "/seats/1", text: "People change too. Maya is leaving, so remove Maya. Sam's budget is not touched." },
   { as: "Priya", go: "Check the people", at: "/seats/1/remove/1", text: "Maya's seat is empty. Maya placed Dario, so Dario is already set to “Empty the seat”. You decide." },
-  { as: "Sam", go: "Open Sam's card", at: "/card", text: "Sam worked for Maya. Load $50 as Sam: the team keeps working." },
-  { as: "Priya", go: "Open the empty seat", at: "/seats/1", text: "Put Leo in Maya's old seat. It keeps its limit and what was loaded this month." },
-  { as: "Sam", go: "Open Sam's card", at: "/card", text: "Now ask for $100 as Sam. That is more than Sam may sign for, so it goes to Leo, the new manager." },
-  { as: "Leo", go: "Open the request", at: "/approvals", text: "Sam's request waits for Leo. Look at the full price, then sign it as Leo." },
-  { text: "That was it: a manager left, the team kept working, and the budget never moved. Look around as anyone." },
+  { as: "Priya", go: "Open the empty seat", at: "/seats/1", text: "Put Leo in the seat. It keeps its limit and what was loaded this month." },
+  { text: "That was it: cards loaded, a request approved, a person replaced, and every limit held. Look around as anyone." },
 ];
 const CARD_ONLY = [2, 3, 5]; // seats without a team open on their own card
 const HIDDEN = "nenos-demo-steps";

@@ -21,7 +21,7 @@ async function ready() {
   await page.goto(on.site);
   await page.getByRole("button", { name: "Try it with test money" }).click();
   const bar = page.getByRole("region", { name: "Test wallet" });
-  await bar.getByRole("button", { name: "Sam" }).click();
+  await bar.getByRole("button", { name: "Sam", exact: true }).click();
   await page.getByLabel("Amount to put on the card").fill("50");
   const figure = async () => cents(await page.locator(".card-page aside .figure").innerText());
   const had = await figure();
@@ -55,13 +55,13 @@ async function recover(page: Page, bar: Ready["bar"]) {
   const did: string[] = [];
   const card = page.locator(".card-page aside .figure"), again = page.getByRole("button", { name: "Try again" }), goOn = page.getByRole("button", { name: "Go on with your test company" });
   for (let i = 0; i < 8; i++) {
-    await card.or(again).or(goOn).or(bar.getByRole("button", { name: "Sam" })).first().waitFor(CHANGE);
+    await card.or(again).or(goOn).or(bar.getByRole("button", { name: "Sam", exact: true })).first().waitFor(CHANGE);
     if (await card.isVisible()) break;
     // Pressed twice for nothing, a person reloads the page, or gives up.
     if (await again.isVisible() && did.slice(-2).join() === "Try again,Try again") { did.push("reload"); await page.reload(); }
     else if (await again.isVisible()) { did.push("Try again"); await again.click(); }
     else if (await goOn.isVisible()) { did.push("Go on"); await goOn.click(); await bar.waitFor(CHANGE); }
-    else { did.push("Sam"); await bar.getByRole("button", { name: "Sam" }).click(); }
+    else { did.push("Sam"); await bar.getByRole("button", { name: "Sam", exact: true }).click(); }
     await page.waitForTimeout(1500);
   }
   return did;
@@ -130,7 +130,7 @@ test("a stop before signing: the visitor is asked to sign in, nothing is paid, a
   assert.equal((await v.chain()).spent, v.before.spent, "a signed-out visitor could load");
   t.diagnostic(`the bar: ${(await v.bar.innerText().catch(() => "gone")).replace(/\s+/g, " ").slice(0, 200)}`);
   // The people in the bar still work.
-  if (await v.bar.isVisible()) await v.bar.getByRole("button", { name: "Sam" }).click();
+  if (await v.bar.isVisible()) await v.bar.getByRole("button", { name: "Sam", exact: true }).click();
   await v.page.waitForTimeout(2000);
   t.diagnostic(`pressing Sam: ${(await v.page.locator("main").innerText()).replace(/\s+/g, " ").slice(0, 200)}`);
   t.diagnostic(`then pressed: ${(await recover(v.page, v.bar)).join(", ") || "nothing"}`);

@@ -1,5 +1,5 @@
 // The whole public trial in the WebKit of this Mac, the engine of Safari, at the size of a phone. Only on macOS with Xcode's tools.
-// Run `pnpm build` in apps/web first. CHROMIUM names a Chromium-based browser, which the shared starter opens too. Ports are moved by 2600.
+// Run `pnpm build` in apps/web first. CHROMIUM names a Chromium-based browser, which the shared starter opens too. Ports are moved by 3100.
 // SHOTS names a folder for pictures. This is Safari's engine on a Mac: an iPhone's keyboard, toolbar and touch are not in it.
 import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
@@ -13,7 +13,7 @@ import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { startSite, type Site } from "../../apps/web/test/site.ts";
 
-const SHIFT = 2600, PORT = 3195 + SHIFT, SITE = `https://127.0.0.1:${PORT}`;
+const SHIFT = 3100, PORT = 3195 + SHIFT, SITE = `https://127.0.0.1:${PORT}`;
 let on: Site, kit: ChildProcess, ask: (command: object) => Promise<any>, tls: ReturnType<typeof createServer>;
 const cookies: string[] = [];
 
@@ -99,11 +99,11 @@ async function amount(value: string) {
 
 test("the whole trial in Safari's engine", { timeout: 400_000 }, async () => {
   await load(SITE);
-  await see("Fire a manager");
+  await see("One company account");
   console.log(await js("return navigator.userAgent"));
   await fits("home");
   await press("Try it with test money");
-  await see("Maya runs sales");
+  await see("Sam is a sales rep");
   await fits("company");
   const org = await js("return location.pathname");
   assert.ok(cookies.some((c) => /Secure; HttpOnly; SameSite=strict/i.test(c)), cookies.join("\n"));
@@ -115,7 +115,32 @@ test("the whole trial in Safari's engine", { timeout: 400_000 }, async () => {
   await shot("back");
   await load(SITE + org);
 
-  await press("Open Maya's seat");
+  await press("Open Sam's card as Sam");
+  await see("Amount to put on the card");
+  await see("Sam Okoye");
+  const had = await balance();
+  await fits("card");
+  await amount("50");
+  await press("See the full price");
+  await see("Leaves the company vault");
+  await fits("price");
+  await press("Sign and load");
+  await see("See it on Solana");
+  await until("$50 more on the card", async () => (await balance()) === had + 5000);
+  // A fresh signature shows the details. What they are stays out of the output.
+  await press("Show card details");
+  await see("This disappears after a minute");
+
+  await amount("100");
+  await press("See the full price");
+  await see("It was sent to Maya Lindqvist");
+  await press("Open the request as Maya");
+  await see("Approvals");
+  await fits("approvals");
+  await press("See the full price", "main");
+  await press("Sign and load", "main");
+
+  await press("Open Maya's seat as Priya");
   await see("can still be loaded this month");
   await fits("seat");
   for (const dialog of ["Change limits", "Add a seat below", "Move", "Close branch"]) {
@@ -136,23 +161,7 @@ test("the whole trial in Safari's engine", { timeout: 400_000 }, async () => {
   await press("Empty 1 seat");
   await press("Keep everyone listed and finish");
 
-  await press("Open Sam's card as Sam");
-  await see("Amount to put on the card");
-  await see("Sam Okoye");
-  const had = await balance();
-  await fits("card");
-  await amount("50");
-  await press("See the full price");
-  await see("Leaves the company vault");
-  await fits("price");
-  await press("Sign and load");
-  await see("See it on Solana");
-  await until("$50 more on the card", async () => (await balance()) === had + 5000);
-  // A fresh signature shows the details. What they are stays out of the output.
-  await press("Show card details");
-  await see("This disappears after a minute");
-
-  await press("Open the empty seat as Priya");
+  await see("Put Leo in the seat.");
   await press("Place someone");
   await press("Fill in Leo Marchetti", "dialog[open]");
   await fits("dialog-place");
@@ -167,16 +176,6 @@ test("the whole trial in Safari's engine", { timeout: 400_000 }, async () => {
   await sleep(1500);
   await fits("seat-on-its-side");
   await ask({ do: "size", width: 390, height: 664 });
-  await press("Open Sam's card as Sam");
-  await see("My virtual card");
-  await amount("100");
-  await press("See the full price");
-  await see("It was sent to Leo Marchetti");
-  await press("Open the request as Leo");
-  await see("Approvals");
-  await fits("approvals");
-  await press("See the full price", "main");
-  await press("Sign and load", "main");
   await see("That was it");
   await press("Sam", ".people-row");
   await until("$150 more on the card", async () => (await js("return location.pathname")).endsWith("/card") && (await balance()) === had + 15000);

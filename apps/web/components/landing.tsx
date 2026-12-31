@@ -1,51 +1,60 @@
-import { Bar } from "./bars.tsx";
-import { Person } from "./person.tsx";
+import { Dissolve, Scatter } from "./dissolve.tsx";
+import { Field } from "./field.tsx";
+import { Receipt } from "./receipt.tsx";
 import { SignIn } from "./signin.tsx";
 import { TryIt } from "./try-it.tsx";
 
-const row = (depth: number, title: string, name: string | null, id: number, loaded: number, limit: number, note: string) => ({ depth, title, name, id, loaded: BigInt(loaded), limit: BigInt(limit), note });
-const ROWS = [
-  row(0, "Finance lead", "Priya Nair", 0, 639, 1560, "approves in the meantime"),
-  row(1, "Sales lead", null, 1, 369, 600, "the budget stays with the seat"),
-  row(2, "Sales rep", "Sam Okoye", 2, 110, 312, "just loaded $50"),
+const DOES: [string, string][] = [
+  ["One account, many budgets", "The company's USDC stays in one account. Teams and people get monthly limits that branch out from it, up to eight levels deep."],
+  ["A virtual card for each person", "Everyone loads their own card, inside their limit. It works online, and standard cards can be added to a phone wallet."],
+  ["The right person signs", "Small loads need nobody else. A larger one goes to the first person above who may sign for that much."],
+  ["Limits belong to the seat", "People join, move and leave. The seat keeps its limit, its number and what was loaded this month, so the rest of the team carries on."],
+  ["You see what is at risk", "One figure adds up what is on cards and what can still leave the account this month. Any card can be frozen by the people above it."],
+  ["You can leave without us", "The owner takes the money out with their own wallet, straight from Solana. Our website is not needed for that, and cannot do it."],
 ];
 
 /** The front page of the public trial. */
 export function Landing() {
   return (
-    <>
-      <div className="landing">
+    <div className="front">
+      <section className="hero">
         <div className="pitch">
-          <h1>Fire a manager. The team keeps working.</h1>
-          <p>A budget belongs to the seat, not to the person in it. Everyone gets a virtual card, and Solana checks every limit above a seat before a dollar leaves the company's account.</p>
+          <h1>One company account. A card for everyone.</h1>
+          <p>Budgets branch out from one USDC account on Solana. Before a dollar leaves, every limit above that person's virtual card is checked.</p>
           <TryIt />
         </div>
-        <section className="panel tree still" aria-labelledby="example">
-          <header><h2 id="example">After Maya was removed</h2><p className="legend">An example</p></header>
+        <div className="sky"><Field /><p className="key-line"><span><i className="used" />loaded</span><span><i className="room" />free</span><span>1 pixel is $26</span></p></div>
+      </section>
+
+      <section className="band"><Receipt /></section>
+
+      <section className="band looks">
+        <h2>The whole company on one page.</h2>
+        <p>Everyone sees the seats, the limits and what is left. Each person has a page for their own virtual card.</p>
+        <div className="shots">
+          <figure><div className="shot"><Scatter /><img src="/company.png" alt="The company page: seven seats as a tree, each with a bar for its limit and what was loaded, and the total at risk." loading="lazy" /></div><figcaption>Seats, limits and what is at risk</figcaption></figure>
+          <figure><div className="shot phone"><Scatter /><img src="/card.png" alt="A person's page on a phone, with their virtual card, its balance and buttons to show its details or freeze it." loading="lazy" /></div><figcaption>One person's card</figcaption></figure>
+        </div>
+      </section>
+
+      <Dissolve to="ink" />
+      <section className="band ink does">
+        <h2>Built for the way a company spends.</h2>
+        <ul>{DOES.map(([what, how]) => <li key={what}><h3>{what}</h3><p>{how}</p></li>)}</ul>
+      </section>
+      <Dissolve to="paper" />
+
+      <section className="band honest">
+        <div>
+          <h2>Three things we cannot do.</h2>
           <ul>
-            {ROWS.map((r) => (
-              <li key={r.id} style={{ "--depth": r.depth } as React.CSSProperties}>
-                {r.depth > 0 && <i className="turn" style={{ "--at": r.depth - 1 } as React.CSSProperties} />}
-                <div>
-                  <span className="who"><b>{r.title}</b><Person name={r.name} seat={r.id} /></span>
-                  <span className="budget"><Bar limit={r.limit} spent={r.loaded} scale={1560n} /><small>{r.note}</small></span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      </div>
-      <div className="split below-pitch">
-        <section className="panel">
-          <h2>Three things we cannot do</h2>
-          <ul className="plain">
             <li>We cannot block a shop or a kind of purchase.</li>
             <li>We cannot pull money back off a card.</li>
             <li>We cannot prove that a payment address belongs to Vibed.</li>
           </ul>
-        </section>
-        <aside><section className="panel"><h2>Use your own wallet</h2><SignIn /></section></aside>
-      </div>
-    </>
+        </div>
+        <div className="own"><h2>Already have a seat?</h2><SignIn /></div>
+      </section>
+    </div>
   );
 }

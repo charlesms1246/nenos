@@ -1,4 +1,4 @@
-// The public trial: a new visitor with no wallet removes the manager and sees the team's next load arrive.
+// The public trial: a new visitor with no wallet loads a card, approves a larger load and replaces a person.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
@@ -6,7 +6,7 @@ import type { Page } from "playwright-core";
 import { CHANGE, cents, startSite, type Site } from "./site.ts";
 
 let on: Site;
-before(async () => { on = await startSite(1400, { companies: 2 }); }, { timeout: 170_000 });
+before(async () => { on = await startSite(1400, { companies: 4 }); }, { timeout: 170_000 });
 after(async () => {
   await on?.stop();
   assert.deepEqual(on?.blocked, [], "the security policy stopped something on our own pages");
@@ -21,11 +21,11 @@ async function visit(width: number): Promise<Page> {
   const bar = page.getByRole("region", { name: "Test wallet" });
 
   await page.goto(on.site);
-  await page.getByRole("heading", { name: "Fire a manager. The team keeps working." }).waitFor();
+  await page.getByRole("heading", { name: "One company account. A card for everyone." }).waitFor();
   assert.equal(await bar.count(), 0);
   await shoot("trial-home");
   await page.getByRole("button", { name: "Try it with test money" }).click();
-  await bar.getByText("Maya runs sales and was just fired. Remove Maya.").waitFor();
+  await bar.getByText("Sam is a sales rep. Load $50 on Sam's card").waitFor();
   assert.ok(await page.getByText("a stand-in for Vibed").isVisible());
   await shoot("trial-company");
 
@@ -38,7 +38,30 @@ async function visit(width: number): Promise<Page> {
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.getByRole("button", { name: "Go on with your test company" }).click();
 
-  await bar.getByRole("button", { name: "Open Maya's seat" }).click();
+  await bar.getByRole("button", { name: "Open Sam's card as Sam" }).click();
+  await page.getByRole("heading", { name: "My virtual card" }).waitFor();
+  const balance = page.locator("aside .figure");
+  const had = cents(await balance.innerText());
+  await page.getByLabel("Amount to put on the card").fill("50");
+  await page.getByRole("button", { name: "See the full price" }).click();
+  await page.getByRole("button", { name: "Sign and load" }).click();
+  await page.getByText("on the card", { exact: false }).locator("visible=true").first().waitFor();
+  await page.waitForFunction((want) => Math.round(Number(document.querySelector("aside .figure")!.textContent!.replace(/[^\d.]/g, "")) * 100) === want, had + 5000, CHANGE);
+  assert.match((await page.getByRole("link", { name: "See it on Solana" }).getAttribute("href"))!, /^https:\/\/explorer\.solana\.com\/tx\/\w{80,}\?cluster=devnet$/);
+  await shoot("trial-loaded");
+
+  // More than Sam may sign for goes to the manager. Sam's button is not offered here, on Sam's own page.
+  await bar.getByText("Now ask for $100.").waitFor();
+  assert.equal(await bar.getByRole("button", { name: "Open Sam's card" }).count(), 0);
+  await page.getByLabel("Amount to put on the card").fill("100");
+  await page.getByRole("button", { name: "See the full price" }).click();
+  await page.getByText("It was sent to Maya Lindqvist (Sales lead).").waitFor();
+  await bar.getByRole("button", { name: "Open the request as Maya" }).click();
+  await page.getByRole("heading", { name: "Approvals" }).waitFor(); // the page before has a price button too
+  await page.getByRole("button", { name: "See the full price" }).click();
+  await page.getByRole("button", { name: "Sign and load" }).click();
+
+  await bar.getByRole("button", { name: "Open Maya's seat as Priya" }).click();
   await page.getByRole("link", { name: "Remove Maya Lindqvist" }).click();
   await page.getByRole("button", { name: "Sign and stop their loads" }).click();
   await page.getByRole("button", { name: "Sign and empty the seat" }).click();
@@ -51,35 +74,22 @@ async function visit(width: number): Promise<Page> {
   await page.getByRole("button", { name: "Empty 1 seat" }).click();
   await page.getByRole("button", { name: "Keep everyone listed and finish" }).click(CHANGE);
 
-  await bar.getByRole("button", { name: "Open Sam's card as Sam" }).click();
-  const balance = page.locator("aside .figure");
-  const had = cents(await balance.innerText());
-  await page.getByLabel("Amount to put on the card").fill("50");
-  await page.getByRole("button", { name: "See the full price" }).click();
-  await page.getByRole("button", { name: "Sign and load" }).click();
-  await page.getByText("on the card", { exact: false }).locator("visible=true").first().waitFor();
-  await page.waitForFunction((want) => Math.round(Number(document.querySelector("aside .figure")!.textContent!.replace(/[^\d.]/g, "")) * 100) === want, had + 5000, CHANGE);
-  assert.match((await page.getByRole("link", { name: "See it on Solana" }).getAttribute("href"))!, /^https:\/\/explorer\.solana\.com\/tx\/\w{80,}\?cluster=devnet$/);
-  await shoot("trial-loaded");
-
-  await bar.getByRole("button", { name: "Open the empty seat as Priya" }).click(CHANGE);
+  await bar.getByText("Put Leo in the seat.").waitFor(CHANGE); // finishing leads to the seat itself
   await page.getByRole("button", { name: "Place someone" }).click();
   await page.getByRole("button", { name: "Fill in Leo Marchetti" }).click();
   await page.getByLabel("confirmed this whole address").check();
   await page.getByRole("button", { name: "Sign and place" }).click();
   await page.locator(".badge", { hasText: "NWND-0001.2" }).waitFor(CHANGE);
 
-  // More than Sam may sign for goes to the new manager.
-  await bar.getByRole("button", { name: "Open Sam's card as Sam" }).click();
-  await page.getByLabel("Amount to put on the card").fill("100");
-  await page.getByRole("button", { name: "See the full price" }).click();
-  await page.getByText("It was sent to Leo Marchetti (Sales lead).").waitFor();
-  await bar.getByRole("button", { name: "Open the request as Leo" }).click();
-  await page.getByRole("heading", { name: "Approvals" }).waitFor(); // the page before has a price button too
-  await page.getByRole("button", { name: "See the full price" }).click();
-  await page.getByRole("button", { name: "Sign and load" }).click();
   await bar.getByText("That was it").waitFor();
   await shoot("trial-end");
+  // Sam's budget and card are as before, and a larger load now goes to the new person in the seat.
+  await bar.getByRole("button", { name: "Sam", exact: true }).click();
+  await page.getByRole("heading", { name: "My virtual card" }).waitFor();
+  assert.equal(cents(await balance.innerText()), had + 15000);
+  await page.getByLabel("Amount to put on the card").fill("70");
+  await page.getByRole("button", { name: "See the full price" }).click();
+  await page.getByText("It was sent to Leo Marchetti (Sales lead).").waitFor();
   return page;
 }
 
@@ -107,6 +117,42 @@ describe("the trial", { concurrency: true }, () => {
     await bar.getByRole("button", { name: "End the trial" }).click();
     await page.getByRole("button", { name: "Try it with test money" }).waitFor();
     assert.equal(await page.evaluate(() => sessionStorage.getItem("nenos-demo")), null);
+  });
+
+  /** A visitor from another address, because one address may take three companies a day. */
+  const begin = async (address: string) => {
+    const page = await on.visitor();
+    await page.setExtraHTTPHeaders({ "x-forwarded-for": address });
+    await page.goto(on.site);
+    await page.getByRole("button", { name: "Try it with test money" }).click();
+    const bar = page.getByRole("region", { name: "Test wallet" });
+    await bar.getByText("Sam is a sales rep.").waitFor();
+    return { page, bar };
+  };
+  test("someone who removes Maya first is not sent back to the loads", { timeout: 150_000 }, async () => {
+    const { page, bar } = await begin("198.51.100.1");
+    await bar.getByRole("button", { name: "Priya" }).click();
+    await page.getByRole("link", { name: /^Sales lead/ }).click();
+    await page.getByRole("link", { name: "Remove Maya Lindqvist" }).click();
+    await page.getByRole("button", { name: "Sign and stop their loads" }).click();
+    await page.getByRole("button", { name: "Sign and empty the seat" }).click();
+    await bar.getByText("Maya placed Dario").waitFor(CHANGE);
+    await page.getByRole("button", { name: "Empty 1 seat" }).click();
+    await page.getByRole("button", { name: "Keep everyone listed and finish" }).click(CHANGE);
+    await bar.getByText("Put Leo in the seat.").waitFor(CHANGE);
+  });
+  test("a request that Maya declines counts as answered", { timeout: 150_000 }, async () => {
+    const { page, bar } = await begin("198.51.100.2");
+    await bar.getByRole("button", { name: "Open Sam's card as Sam" }).click();
+    await page.getByLabel("Amount to put on the card").fill("50");
+    await page.getByRole("button", { name: "See the full price" }).click();
+    await page.getByRole("button", { name: "Sign and load" }).click();
+    await bar.getByText("Now ask for $100.").waitFor(CHANGE);
+    await page.getByLabel("Amount to put on the card").fill("100");
+    await page.getByRole("button", { name: "See the full price" }).click(CHANGE);
+    await bar.getByRole("button", { name: "Open the request as Maya" }).click();
+    await page.getByRole("button", { name: "Decline" }).click();
+    await bar.getByText("People change too.").waitFor();
   });
 });
 

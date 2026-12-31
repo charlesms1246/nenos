@@ -41,13 +41,15 @@ export async function demoStep(org: string): Promise<number | null> {
   const company = demo && await getCompany(org);
   if (!company) return null;
   const seat = company.seats[MANAGER];
-  if (seat.holder === demo.manager) return 0;
-  if (getOpenRemovals(org).some((r) => r.seat === MANAGER)) return 1;
-  if (company.seats[MEMBER].spent <= BigInt(demo.loaded)) return 2;
-  if (seat.holder !== demo.next) return 3;
-  // Loads that the member could not sign for alone.
+  // Someone who removes the manager early is not sent back.
+  if (seat.holder !== demo.manager) {
+    if (getOpenRemovals(org).some((r) => r.seat === MANAGER)) return 4;
+    return seat.holder === demo.next ? 6 : 5;
+  }
   const member = company.seats[MEMBER];
+  if (member.spent <= BigInt(demo.loaded)) return 0;
+  // Loads that the member could not sign for alone.
   const asked = getRequests(org, MEMBER, member.holderSeq).filter((r) => (toUnits(r.total) ?? 0n) > member.signMax);
-  if (asked.some((r) => !r.needs_approval || r.declined_by)) return 6;
-  return asked.length ? 5 : 4;
+  if (asked.some((r) => !r.needs_approval || r.declined_by)) return 3;
+  return asked.length ? 2 : 1;
 }
