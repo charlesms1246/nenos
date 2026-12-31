@@ -186,4 +186,4 @@ footer { margin-top: auto; display: flex; flex-wrap: wrap; justify-content: spac
 .tabs a { display: block; padding: 6px 12px; border-radius: 6px; text-decoration: none; color: var(--muted); } .tabs a:hover { color: var(--text); } .tabs a[aria-current] { background: var(--rule); color: var(--text); font-weight: 600; }
 .flag { width: fit-content; margin-top: 4px; padding: 2px 8px; border-radius: 4px; background: var(--notice); color: var(--notice-ink); }
 /* What has the focus must not end up behind the bar. */
-html:has(.demo) { scroll-padding-bottom: 190px; }
+html:has(.demo) { scroll-padding-bottom: 200px; }
