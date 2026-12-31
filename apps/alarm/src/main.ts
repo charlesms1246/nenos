@@ -1,14 +1,12 @@
 import { createHash } from "node:crypto";
 import { address, fetchEncodedAccount, getAddressDecoder, getAddressEncoder, getProgramDerivedAddress } from "@solana/kit";
 import { connect, fetchConfig, findConfigPda, NENOS_PROGRAM_ADDRESS } from "@nenos/client";
-import { rpcChain } from "@nenos/card-service/chain";
+import { rpcChain, STALE } from "@nenos/card-service/chain";
 import { Alarm } from "./alarm.ts";
 
 const LOADER = address("BPFLoaderUpgradeab1e11111111111111111111111");
 const EVERY = Number(process.env.ROUND_SECONDS ?? 60) * 1000;
 const REPEAT = 60 * 60_000;
-/** A node that has stopped following the chain would show nothing wrong. */
-const STALE = 5 * 60_000;
 
 function env(name: string): string {
   const value = process.env[name];
@@ -41,8 +39,7 @@ const [config] = await findConfigPda();
 const [programData] = await getProgramDerivedAddress({ programAddress: LOADER, seeds: [getAddressEncoder().encode(NENOS_PROGRAM_ADDRESS)] });
 const alarm = new Alarm({
   async records() {
-    const time = await rpc.getBlockTime(await rpc.getSlot({ commitment: "finalized" }).send()).send();
-    if (time === null || Date.now() - Number(time) * 1000 > STALE) throw new Error("the Solana node is behind");
+    if ((await chain.age()) > STALE) throw new Error("the Solana node is behind");
     return chain.records();
   },
   async match(payAddress) {
@@ -67,10 +64,11 @@ const alarm = new Alarm({
 
 // "node src/main.ts accept" after a planned change, such as a new program version.
 if (process.argv[2] === "accept") alarm.accept();
-// "node src/main.ts accept-card <card id>" after checking with the company whose card it is.
+// "node src/main.ts accept-card <card id> <company> <seat, such as 2.1>" after checking with the company whose card it is.
 if (process.argv[2] === "accept-card") {
-  alarm.acceptCard(process.argv[3] ?? "");
-  log(`accepted card ${process.argv[3]}`);
+  const [card = "", org = "", seat = ""] = process.argv.slice(3);
+  alarm.acceptCard(card, org, seat);
+  log(`accepted card ${card} for seat ${seat} of ${org}, and for no other`);
   process.exit();
 }
 for (;;) {

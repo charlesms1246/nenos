@@ -1,6 +1,6 @@
 import type { Address } from "@solana/kit";
 import { EMPTY, isAbove, standing, type Standing } from "./access.ts";
-import type { Chain } from "./chain.ts";
+import { STALE, type Chain } from "./chain.ts";
 import { Refused } from "./limits.ts";
 import type { Loads } from "./loads.ts";
 import { fromBase } from "./money.ts";
@@ -74,6 +74,7 @@ export class Cards {
   async secret(what: "reveal" | "codes" | "walletLink", org: Address, seat: number, wallet: Address) {
     const s = await standing(this.#d, org, seat, wallet);
     if (!s.self) throw new Refused("Only the person in this seat can see this.", 403);
+    if ((await this.#d.chain.age()) > STALE) throw new Refused("We cannot check who is in this seat right now. Try again later.", 503);
     const row = this.#current(org, s);
     if (!row) throw new Refused("There is no card in this seat.", 404);
     if (what === "codes") return { codes: await this.#vibed.codes(row.id) };

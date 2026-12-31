@@ -2,13 +2,13 @@ import {
   address, appendTransactionMessageInstructions, assertIsSendableTransaction, compileTransaction, createNoopSigner,
   createTransactionMessage, decompileTransactionMessage, fetchEncodedAccount, getBase64EncodedWireTransaction,
   getCompiledTransactionMessageDecoder, getPublicKeyFromAddress, getSignatureFromTransaction, getTransactionDecoder,
-  getTransactionEncoder, setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash, verifySignature,
+  getTransactionEncoder, isSolanaError, setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash, SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR, verifySignature,
   type Address, type Base64EncodedBytes, type Blockhash, type Instruction, type Rpc, type Signature, type SolanaRpcApi, type Transaction,
   type TransactionPartialSigner,
 } from "@solana/kit";
 import {
-  decodeLoadRecord, fetchAllSeat, fetchMaybeOrg, fetchOrg, fetchSeatPath, findLoadRecordPda, findSeatPda, findUsdcAccount, getCloseLoadInstructionAsync, getLoadRecordDecoder, load,
-  LOAD_RECORD_DISCRIMINATOR, NENOS_PROGRAM_ADDRESS, returnLoad,
+  decodeLoadRecord, fetchAllSeat, fetchMaybeOrg, fetchOrg, fetchSeat, fetchSeatPath, findLoadRecordPda, findSeatPda, findUsdcAccount, getCloseLoadInstructionAsync, getLoadRecordDecoder, load,
+  LOAD_RECORD_DISCRIMINATOR, NENOS_PROGRAM_ADDRESS, returnLoad, TooDeep,
   type LoadRecord, type Org, type Seat,
 } from "@nenos/client";
 
@@ -21,6 +21,8 @@ export interface Lifetime { blockhash: Blockhash; lastValidBlockHeight: bigint }
 /** What the service needs from Solana. Every read is at `finalized`. */
 export interface Chain {
   org(org: Address): Promise<Org | null>;
+  seat(org: Address, seat: number): Promise<Seat>;
+  /** The seat and all above it. Can be longer than the program's limit of levels: freezing must work there too. */
   seatPath(org: Address, seat: number): Promise<Seat[]>;
   seats(org: Address): Promise<Seat[]>;
   record(payAddress: Address): Promise<LoadRecord | null>;
@@ -31,7 +33,15 @@ export interface Chain {
   /** "landed": the load record exists. "dead": it does not, and the transaction can never land. */
   outcome(payAddress: Address, lastValidHeight: bigint): Promise<"landed" | "dead" | "unknown">;
   usdc(wallet: Address): Promise<bigint>;
+  /** How old the last final block is, in milliseconds. A node that has stopped would show people in seats they have left. */
+  age(): Promise<number>;
 }
+
+export const STALE = 5 * 60_000;
+
+/** True when we cannot know if the node took the transaction: it may still land. */
+export const isUnsure = (e: unknown) =>
+  (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError" || e instanceof TypeError)) || isSolanaError(e, SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR);
 
 export function rpcChain(rpc: Rpc<SolanaRpcApi>, mint: Address): Chain {
   const commitment = "finalized";
@@ -44,7 +54,25 @@ export function rpcChain(rpc: Rpc<SolanaRpcApi>, mint: Address): Chain {
       const account = await fetchMaybeOrg(rpc, at, { commitment });
       return account.exists ? account.data : null;
     },
-    seatPath: (org, seat) => fetchSeatPath(rpc, org, seat),
+    seat: async (org, seat) => (await fetchSeat(rpc, await findSeatPda(org, seat), { commitment })).data,
+    async seatPath(org, seat) {
+      try {
+        return await fetchSeatPath(rpc, org, seat);
+      } catch (e) {
+        if (!(e instanceof TooDeep)) throw e;
+        const all = await this.seats(org);
+        const path = [all[seat]!];
+        while (path.at(-1)!.seatId !== 0) {
+          if (path.length > all.length) throw new Error("the seats form a loop");
+          path.push(all[path.at(-1)!.parent]!);
+        }
+        return path;
+      }
+    },
+    async age() {
+      const time = await rpc.getBlockTime(await rpc.getSlot({ commitment }).send()).send();
+      return time === null ? Infinity : Date.now() - Number(time) * 1000;
+    },
     async seats(at) {
       const { data } = await fetchOrg(rpc, at, { commitment });
       const all = await Promise.all(Array.from({ length: data.nextSeat }, (_, id) => findSeatPda(at, id)));

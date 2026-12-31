@@ -253,3 +253,12 @@ test("a team cannot be moved so deep that its loads would fail", async () => {
   assert.equal(r.status, 409);
   assert.match(r.error, /levels deep/);
 });
+
+test("card details are refused while the Solana node is behind", async () => {
+  await c.card();
+  const member = await login(c.member);
+  c.net.age = 6 * 60_000;
+  assert.equal((await confirmed(c.member, member, 2, "reveal")).status, 503);
+  c.net.age = 0;
+  assert.equal((await confirmed(c.member, member, 2, "reveal")).status, 200);
+});

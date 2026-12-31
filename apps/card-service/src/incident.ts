@@ -28,7 +28,7 @@ export async function freezeAll(store: Store, vibed: Vibed): Promise<string[]> {
     if (r.kind !== "card") continue;
     try {
       const p = await vibed.payment(r.paymentId!);
-      if (p.status === "failed" || p.status === "expired") continue;
+      if (["failed", "expired", "underpaid"].includes(p.status)) continue;
       if (!p.cardId) throw new Error("no card yet");
       // The service keeps this row, and so the freeze, when it sees the card later.
       store.addCard({ id: p.cardId, org: r.org, seat: r.seat, holderSeq: r.holderSeq, holder: r.holder, type: r.cardType, frozenBy: null, left: false });
@@ -116,7 +116,7 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
     else if (command === "report") await report();
     else if (command === "freeze-all") {
       const usable = await freezeAll(new Store(env("DATABASE_FILE")), new Vibed(env("VIBED_BASE_URL"), env("VIBED_API_KEY")));
-      if (usable.length) throw new Error(`STILL USABLE: ${usable.join(", ")}. Run this again`);
+      if (usable.length) throw new Error(`STILL USABLE: ${usable.join(", ")}. Run this again. An order stays in this list until Vibed makes its card or its payment runs out`);
       console.log("Every card is frozen");
     } else console.log(HELP);
   } catch (e) {

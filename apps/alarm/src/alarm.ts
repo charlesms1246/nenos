@@ -35,11 +35,11 @@ export class Alarm {
   constructor(watch: Watch, file: string) {
     this.#w = watch;
     this.#now = watch.now ?? Date.now;
-    this.#db = new DatabaseSync(file);
+    this.#db = new DatabaseSync(file, { timeout: 5000 }); // someone may be accepting a card at this moment
     this.#db.exec(`
       create table if not exists load (pay_address text not null, created_at integer not null, done integer not null default 0, primary key (pay_address, created_at)) strict;
       create table if not exists card_order (place text primary key, pay_address text not null, card text) strict;
-      create table if not exists odd_card (card text primary key, place text not null, accepted integer not null default 0) strict;
+      create table if not exists odd_card (card text not null, place text not null, accepted integer not null default 0, primary key (card, place)) strict;
       create table if not exists setting (name text primary key, value text not null) strict;
     `);
   }
@@ -69,7 +69,7 @@ export class Alarm {
     // Orders first, oldest first: a card must be known before its top-ups are judged.
     const rank = (l: (typeof loads)[number]) => (l.m?.kind === "card" ? 0 : 1);
     loads.sort((a, b) => rank(a) - rank(b) || Number(a.r.createdAt - b.r.createdAt));
-    for (const { r, m } of loads) this.#load(r, m);
+    for (const { r, m } of loads) await attempt(`the load to ${r.payAddress}`, async () => this.#load(r, m));
 
     for (const what of this.#failures.keys()) if (!failed.has(what)) this.#failures.delete(what);
     return failed.size === 0;
@@ -80,10 +80,10 @@ export class Alarm {
     this.#db.exec("delete from setting");
   }
 
-  /** A person has checked that this reported card belongs to the seat it was reported for. */
-  acceptCard(card: string) {
-    const { changes } = this.#db.prepare("update odd_card set accepted = 1 where card = ?").run(card);
-    if (!changes) throw new Error(`no problem was reported for card ${card}`);
+  /** A person has checked that this card belongs to this seat, written as in the alarm: the company, then seat and person, such as "2.1". */
+  acceptCard(card: string, org: string, seat: string) {
+    const { changes } = this.#db.prepare("update odd_card set accepted = 1 where card = ? and place = ?").run(card, `${org} ${seat}`);
+    if (!changes) throw new Error(`no problem was reported for card ${card} with seat ${seat} of ${org}`);
   }
 
   async #settings() {

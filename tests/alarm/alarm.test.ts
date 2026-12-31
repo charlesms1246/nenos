@@ -1,6 +1,10 @@
 // Attacks on the alarm. Each test states what must hold; a failing one is an open finding.
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
 import { kit } from "../card-service/modules.ts";
 import { Alarm } from "../../apps/alarm/src/alarm.ts";
@@ -157,9 +161,43 @@ test("an alarm that starts with an empty state file can be told that a reported 
   pages.length = 0;
   await alarm.round();
   assert.equal(pages.length, 1);
-  alarm.acceptCard(c.store.cards({})[0]!.id);
+  alarm.acceptCard(c.store.cards({})[0]!.id, c.org, "2.1");
   pages.length = 0;
   await alarm.round();
   assert.deepEqual(pages, []);
-  assert.throws(() => alarm.acceptCard("other"));
+  assert.throws(() => alarm.acceptCard("other", c.org, "2.1"));
+});
+
+// ---- accepting a card, with made-up records
+const record = (payAddress: string, seatId: number) => ({ org: "Org", seatId, holderSeq: 1, payAddress, amountLeft: 50_000_000n, createdAt: BigInt(Math.floor(Date.now() / 1000)) }) as any;
+const topup = { id: "p", kind: "topup", status: "processing", cardId: "card", payAmount: "50000000" } as const;
+
+test("accepting a card for its real holder does not accept the thief who loaded it first", async () => {
+  const said: string[] = [];
+  const open = [record("thief", 9)];
+  const a = new Alarm({ records: async () => open, match: async () => topup, settings: async () => ({}), page: (t) => said.push(t), note: () => {} }, ":memory:");
+  await a.round(); // seat 9 loads a card that belongs to seat 2
+  open.push(record("honest", 2));
+  await a.round();
+  // The company says: yes, this card is ours, it belongs to seat 2.
+  a.acceptCard("card", "Org", "2.1");
+  said.length = 0;
+  await a.round();
+  assert.ok(said.some((t) => t.includes("thief")), "the thief's load was accepted");
+  assert.ok(!said.some((t) => t.includes("honest")), "the holder's load is still reported");
+});
+
+test("someone using the state file at the same moment does not stop the alarm", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nenos-alarm-lock-"));
+  const file = join(dir, "state.db");
+  try {
+    const a = new Alarm({ records: async () => [record("x", 2)], match: async () => topup, settings: async () => ({}), page: () => {}, note: () => {} }, file);
+    const other = new DatabaseSync(file);
+    other.exec("begin immediate");
+    await assert.doesNotReject(a.round());
+    other.exec("rollback");
+    other.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

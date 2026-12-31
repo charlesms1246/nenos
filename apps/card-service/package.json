@@ -18,7 +18,7 @@
     "local": "node dev/local.ts",
     "test:live": "node --test 'dev/*.test.ts'",
     "incident": "node --env-file=.env.local src/incident.ts",
-    "devnet": "node dev/devnet.ts ../../keys/local-wallet.json ../../keys/devnet-service.json"
+    "devnet": "node dev/devnet.ts ../../keys/local-wallet.json ../../keys/devnet-service.json ../../keys/demo-bank.json"
   },
   "dependencies": {
     "@nenos/client": "workspace:*",

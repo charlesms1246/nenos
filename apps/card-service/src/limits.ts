@@ -1,3 +1,6 @@
+/** The program checks no longer path than this. */
+export const MAX_LEVELS = 8;
+
 /** A refusal the person can read. Anything else is an internal error. */
 export class Refused extends Error {
   status: number;

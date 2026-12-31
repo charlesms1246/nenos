@@ -2,14 +2,16 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { createNoopSigner, type Address, type Instruction, type TransactionPartialSigner } from "@solana/kit";
 import { createSeat, findOrgPda, getCreateOrgInstructionAsync, moveSeat, setHolder, setTerms } from "@nenos/client";
 import { EMPTY, isAbove, manages, standing, type Standing } from "./access.ts";
-import { buildTx, coSign, type Chain } from "./chain.ts";
-import { Expiring, Quota, Refused } from "./limits.ts";
+import { buildTx, coSign, isUnsure, type Chain } from "./chain.ts";
+import { Expiring, MAX_LEVELS, Quota, Refused } from "./limits.ts";
 import type { Store } from "./store.ts";
 
 const DAY = 24 * 60 * 60_000;
-const MAX_LEVELS = 8;
 /** We pay the fees and rent, so nobody gets to do this without end. */
 const CHANGES = 100;
+/** For a whole company, because an owner can seat any number of wallets. The last part is for the owner alone. */
+const COMPANY_CHANGES = 300;
+const FOR_OWNER = 50;
 const NEW_COMPANIES = 3;
 const ALL_NEW_COMPANIES = 50;
 const LATER = "Too many changes today. Try again tomorrow.";
@@ -65,12 +67,17 @@ export class Changes {
       await this.#build(change, wallet);
       const stops = (change.kind === "setHolder" && change.holder === null) || (change.kind === "setTerms" && change.active === false);
       // Taking someone out or closing a branch is never held back.
-      if (!stops) this.#used.take(`${change.org} ${wallet}`, CHANGES, LATER);
+      if (!stops) {
+        const owner = (await this.#d.chain.org(change.org))!.owner === wallet;
+        this.#used.take(`${change.org} ${wallet}`, CHANGES, LATER);
+        this.#used.take(change.org, COMPANY_CHANGES - (owner ? 0 : FOR_OWNER), LATER);
+      }
     }
     try {
       await this.#d.chain.send(signed.tx);
-    } catch {
-      throw new Refused("Solana refused this change. Reload the page and try again.");
+    } catch (e) {
+      // Without an answer it may still land. The caller watches the signature either way.
+      if (!isUnsure(e)) throw new Refused("Solana refused this change. Reload the page and try again.");
     }
     this.#waiting.delete(id);
     return { signature: signed.signature };

@@ -15,8 +15,8 @@ export function connect(url: string, transport: RpcTransport = createDefaultRpcT
       } catch (e) {
         if (tried >= TRIES || !isSolanaError(e, SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR) || e.context.statusCode !== 429) throw e;
         // Public nodes say how many seconds to wait. The random part keeps many waiting requests from returning at once.
-        const told = Number(e.context.headers.get("retry-after") ?? 0) * 1000;
-        await new Promise((done) => setTimeout(done, Math.min(told, 15_000) + 300 * 2 ** tried * Math.random()));
+        const told = (Number(e.context.headers.get("retry-after")) || 0) * 1000; // some send a date: then only the random part counts
+        await new Promise((done) => setTimeout(done, Math.min(told, 15_000) + 300 * 2 ** tried * (0.5 + Math.random())));
       }
     }
   };

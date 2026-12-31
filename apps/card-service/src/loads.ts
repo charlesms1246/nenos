@@ -1,7 +1,7 @@
 import { isOffCurveAddress, type Address, type TransactionPartialSigner } from "@solana/kit";
 import type { Seat } from "@nenos/client";
-import { buildClose, buildLoad, buildReturn, coSign, type Chain } from "./chain.ts";
-import { Quota, Refused } from "./limits.ts";
+import { buildClose, buildLoad, buildReturn, coSign, type Chain, STALE } from "./chain.ts";
+import { Quota, Refused, MAX_LEVELS } from "./limits.ts";
 import { fromBase } from "./money.ts";
 import type { LoadRequest, Store } from "./store.ts";
 import { checkPayment, quote, VibedError, type CardType, type Quote, type Vibed } from "./vibed.ts";
@@ -84,6 +84,7 @@ export class Loads {
     if (target.holder === EMPTY) throw new Refused("Nobody is in this seat.");
     if (old && old.holderSeq !== target.holderSeq) throw new Refused("The person in this seat has changed.");
     if (path.some((s) => !s.active)) throw new Refused("This branch is closed.");
+    if (path.length > MAX_LEVELS) throw new Refused(`This seat is more than ${MAX_LEVELS} levels deep. Someone above has to move its team up first.`);
     if (!path.some((s, i) => s.holder === input.human && (i === 0 || s.canManage))) {
       throw new Refused("You are not allowed to load this card.", 403);
     }
@@ -212,6 +213,7 @@ export class Loads {
         }
       }
       if (quick) return;
+      if ((await this.#d.chain.age().catch(() => 0)) > STALE) this.#d.page("the Solana node is behind, so people who left may not be noticed", "sweep");
       for (const check of [() => this.#findUnknownLoads(), () => this.#findLeavers(), () => this.freezeLeavers()]) {
         await check().catch((e: Error) => this.#d.page(`a check failed: ${e.message}`, "sweep"));
       }
@@ -250,9 +252,9 @@ export class Loads {
         continue;
       }
       try {
-        const [seat] = await this.#d.chain.seatPath(card.org as Address, card.seat);
+        const seat = await this.#d.chain.seat(card.org as Address, card.seat);
         // This cannot be undone, and a node that is behind may show an earlier holder. The number only grows.
-        const left = seat!.holderSeq > card.holderSeq || (seat!.holderSeq === card.holderSeq && seat!.holder === EMPTY);
+        const left = seat.holderSeq > card.holderSeq || (seat.holderSeq === card.holderSeq && seat.holder === EMPTY);
         if (left) leave();
       } catch (e) {
         this.#d.page(`cannot check who holds this card: ${(e as Error).message}`, card.id);
@@ -385,8 +387,8 @@ export class Loads {
         id: cardId, org: r.org, seat: r.seat, holderSeq: r.holderSeq, holder: r.holder, type: r.cardType, frozenBy: null, left: false,
       });
     }
-    const [seat] = await chain.seatPath(r.org as Address, r.seat);
-    const gone = seat!.holderSeq !== r.holderSeq || seat!.holder !== r.holder || store.removing(r.org, r.seat, r.holderSeq);
+    const seat = await chain.seat(r.org as Address, r.seat);
+    const gone = seat.holderSeq !== r.holderSeq || seat.holder !== r.holder || store.removing(r.org, r.seat, r.holderSeq);
     if (gone) store.markLeaver(cardId); // the end of the sweep freezes it
     const next = r.kind === "card" && r.cardType === "standard" ? "switching" : "completed";
     store.move(r.id, "landed", next, { cardId });

@@ -26,6 +26,7 @@ const pause = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 const rpc = kit.createSolanaRpc(URL_);
 
 let validator: ChildProcess, dir: string, chain: Chain;
+let run: (instructions: any[]) => Promise<void>;
 let service: any, holder: any, authority: any, mint: any, org: any;
 
 function accountFile(name: string, address: string, data: Uint8Array) {
@@ -60,7 +61,7 @@ before(async () => {
   await Promise.race([ready(), exited, pause(40_000).then(() => { throw new Error("validator did not start"); })]);
 
   chain = rpcChain(rpc, mint);
-  const run = async (instructions: any[]) => {
+  run = async (instructions) => {
     const message = kit.appendTransactionMessageInstructions(instructions, kit.setTransactionMessageLifetimeUsingBlockhash(
       await chain.lifetime(), kit.setTransactionMessageFeePayerSigner(service, kit.createTransactionMessage({ version: "legacy" }))));
     const tx = await kit.signTransactionMessageWithSigners(message as any);
@@ -176,5 +177,19 @@ test("a node that is behind: an error, never dead", { timeout: 100_000 }, async 
     ahead.closeAllConnections();
     ahead.close();
   }
+});
+
+test("a seat that was moved below the last level can still be read with all above it", { timeout: 100_000 }, async () => {
+  const [deep] = await client.findOrgPda({ orgId: 2n });
+  const terms = { limit: 1n, signMax: 1n };
+  await run([await client.getCreateOrgInstructionAsync({ owner: authority, payer: service, mint, orgId: 2n, ...terms, holder: holder.address } as any)]);
+  const make = (seatId: number, parentPath: number[]) => client.createSeat({ authority, payer: service, org: deep, seatId, parentPath, canManage: true, ...terms });
+  const path = [0];
+  for (let id = 1; id <= 6; id++) { await run([await make(id, [...path])]); path.unshift(id); }
+  await run([await make(7, [0]), await make(8, [7, 0])]);
+  await run([await client.moveSeat({ authority, org: deep, seatId: 7, newParentPath: path, above: [] })]);
+  assert.deepEqual((await chain.seatPath(deep, 8)).map((s) => s.seatId), [8, 7, 6, 5, 4, 3, 2, 1, 0]);
+  assert.equal((await chain.seat(deep, 8)).parent, 7);
+  assert.ok((await chain.age()) < 60_000);
 });
 });

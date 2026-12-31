@@ -83,7 +83,7 @@ export async function company() {
   await setTokens(service.address, usd("500"));
 
   // ---- the chain, with switches for things going wrong
-  const net = { lose: false, dead: false, sent: 0 };
+  const net = { lose: false, dead: false, sent: 0, age: 0 };
   const seat = async (id: number, of = org): Promise<Seat> => getSeatDecoder().decode(read(await findSeatPda(of, id))!);
   const record = async (payAddress: Address) => {
     const data = read((await findLoadRecordPda({ payAddress }))[0]);
@@ -91,6 +91,8 @@ export async function company() {
   };
   const chain: Chain = {
     async org(at) { const data = read(at); return data ? getOrgDecoder().decode(data) : null; },
+    seat: (of, id) => seat(id, of),
+    age: async () => net.age,
     async seatPath(of, id) {
       const path = [await seat(id, of)];
       while (path.at(-1)!.seatId !== 0) path.push(await seat(path.at(-1)!.parent, of));

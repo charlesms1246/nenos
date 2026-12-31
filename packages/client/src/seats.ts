@@ -50,6 +50,9 @@ export async function findUsdcAccount(wallet: Address, mint: Address): Promise<A
   return pda;
 }
 
+/** The program lets a team be moved below the last level. Its loads fail there. */
+export class TooDeep extends Error {}
+
 /** Reads a seat and every seat above it from the chain, at `finalized` unless told otherwise. */
 export async function fetchSeatPath(
   rpc: Parameters<typeof fetchSeat>[0],
@@ -59,7 +62,7 @@ export async function fetchSeatPath(
 ): Promise<Seat[]> {
   const seats: Seat[] = [];
   for (let id = seatId; ; id = seats[seats.length - 1].parent) {
-    if (seats.length === MAX_DEPTH) throw new Error(`Seat ${seatId} is deeper than ${MAX_DEPTH} levels`);
+    if (seats.length === MAX_DEPTH) throw new TooDeep(`Seat ${seatId} is deeper than ${MAX_DEPTH} levels`);
     seats.push((await fetchSeat(rpc, await findSeatPda(org, id), config)).data);
     if (id === 0) return seats;
   }
