@@ -201,7 +201,7 @@ async function main() {
     list("Changes of seats, limits and owner", sum.changes, (c) => `${minute(c.time)}  ${c.text}  by ${c.by}`);
     list("Money returned to the vault", sum.returned, (r) => `${minute(r.time)}  seat ${r.seat ?? "unknown"}  ${usdc(r.amount)}${r.thisMonth ? "" : ", for a load of an earlier month"}\n    ${r.signature}`);
     list("Withdrawals by the owner", sum.withdrawals, (w) => `${minute(w.time)}  ${usdc(w.amount)}  to ${w.to}\n    ${w.signature}`);
-    console.log("\nNames of people and seats are not on Solana, so this shows seat numbers and wallets.");
+    console.log("\nNames of people and seats are not on Solana, so this shows seat numbers and wallets.\nIf this server leaves out a movement of money, the vault's balance shows it, unless several cancel out. Nothing shows a missing change of a person, limit or owner.");
     return;
   }
 

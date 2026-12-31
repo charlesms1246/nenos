@@ -1,6 +1,6 @@
 import "server-only";
 import type { Address } from "@solana/kit";
-import { findSeatPda, getSetHolderInstructionDataDecoder, readCalls, SET_HOLDER_DISCRIMINATOR } from "@nenos/client";
+import { findSeatPda, getSetHolderInstructionDataDecoder, readTransaction, SET_HOLDER_DISCRIMINATOR } from "@nenos/client";
 import { rpc, type Company, type Seat } from "./company.ts";
 import { getPlacer, savePlacer } from "./db.ts";
 
@@ -28,9 +28,10 @@ export async function whoPlaced(company: Company, seat: Seat): Promise<string | 
   return null;
 }
 
-async function lastPlacement(signature: Parameters<typeof readCalls>[1], seat: Address): Promise<{ holder: string; by: string } | null> {
-  const calls = await readCalls(rpc, signature);
-  if (!calls) throw new Error("a transaction of this seat could not be read");
-  const placed = calls.findLast((c) => c.accounts[2]?.address === seat && SET_HOLDER_DISCRIMINATOR.every((byte, i) => c.data[i] === byte));
+async function lastPlacement(signature: Parameters<typeof readTransaction>[1], seat: Address): Promise<{ holder: string; by: string } | null> {
+  const tx = await readTransaction(rpc, signature);
+  // A hidden newer placement would make an earlier one look like the one in force.
+  if (!tx?.whole) throw new Error("a transaction of this seat could not be read");
+  const placed = tx.calls.findLast((c) => c.accounts[2]?.address === seat && SET_HOLDER_DISCRIMINATOR.every((byte, i) => c.data[i] === byte));
   return placed ? { holder: getSetHolderInstructionDataDecoder().decode(placed.data).holder, by: placed.accounts[0].address } : null;
 }
