@@ -47,6 +47,7 @@ install -d -m 700 -o nenos -g nenos /var/lib/nenos
 
 # Made next to the running version, which goes on until the end. All of it belongs to root, so the demo cannot change its own code.
 rm -rf /opt/nenos.new; mkdir /opt/nenos.new; tar xzf app.tgz -C /opt/nenos.new --no-same-owner
+chmod 755 /opt/nenos.new # The pack brings the private mode of the temporary folder it was made in.
 (cd /opt/nenos.new && npx --yes pnpm@9.15.0 install --frozen-lockfile --prod --ignore-scripts)
 
 cat > /etc/systemd/system/nenos.service <<UNIT
