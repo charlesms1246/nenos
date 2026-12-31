@@ -26,25 +26,30 @@ const holds = (account: string, amount: bigint) => ({ programAddress: LIGHTHOUSE
 /** The account has at least this much SOL. Layout: instruction 5, log level, "Lamports", value, operator. */
 const hasSol = (account: string, lamports: bigint) => ({ programAddress: LIGHTHOUSE, accounts: [{ address: account, role: 0 }], data: new Uint8Array([5, 0, 0, ...u64(lamports), AT_LEAST]) });
 
-test("28: a load with checks by the real Lighthouse is co-signed and lands, and a check that fails stops all of it", async () => {
+for (const levels of [2, 8]) test(`28: a load at ${levels} levels with checks by the real Lighthouse is co-signed and lands, and a check that fails stops all of it`, async (t) => {
   const w: any = await world();
   w.svm.addProgram(LIGHTHOUSE, lighthouse());
   const org = await w.createOrg();
-  const seat = await w.addSeat(org, 0);
+  let seat: any;
+  const path = [0];
+  while (path.length < levels) path.unshift((seat = await w.addSeat(org, path[0])).id);
   const human = seat.holder, payAddress = (await kit.generateKeyPairSigner()).address;
   const [vault, target] = [await ataOf(org.address), await ataOf(payAddress)];
   const before = w.tokens(vault);
   const tx = await buildLoad({
-    service: w.service.address, human: human.address, org: org.address, mint: MINT as any, payAddress, path: [seat.id, 0], amount: 5n,
+    service: w.service.address, human: human.address, org: org.address, mint: MINT as any, payAddress, path, amount: 5n,
     holderSeq: 1, signerIndex: 0, lifetime: { blockhash: w.svm.latestBlockhash(), lastValidBlockHeight: 100n } as any,
   });
   const { messageBytes } = kit.getTransactionDecoder().decode(tx);
   const message = kit.decompileTransactionMessage(kit.getCompiledTransactionMessageDecoder().decode(messageBytes) as any) as any;
+  let bytes = 0;
   /** The wallet adds its checks, the person signs, the card service signs too, and it is sent. */
   const send = async (first: any[], last: any[]) => {
     const checked = kit.appendTransactionMessageInstructions(last, kit.prependTransactionMessageInstructions(first, message) as any);
     const signed = await kit.partiallySignTransaction([human.keyPair], kit.compileTransaction(checked as any));
     const back = await coSign(tx, new Uint8Array(kit.getTransactionEncoder().encode(signed)), human.address, w.service);
+    bytes = back.tx.length;
+    assert.ok(bytes <= 1232, `${bytes} bytes: Solana takes no more than 1232`);
     return w.svm.sendTransaction(kit.getTransactionDecoder().decode(back.tx));
   };
   const start = [hasSol(human.address, 0n), holds(vault, before)];
@@ -55,6 +60,7 @@ test("28: a load with checks by the real Lighthouse is co-signed and lands, and 
 
   const sent = await send(start, [holds(vault, before - 5n), holds(target, 5n)]);
   assert.ok(typeof sent.signature === "function", "the load was refused");
+  t.diagnostic(`${levels} levels: ${tx.length} bytes, ${bytes} with four checks, of 1232; ${sent.computeUnitsConsumed()} compute units`);
   assert.equal(sent.logs().filter((l: string) => l === `Program ${LIGHTHOUSE} success`).length, 4, sent.logs().join("\n"));
   assert.deepEqual([w.tokens(vault), w.tokens(target)], [before - 5n, 5n]);
 });
