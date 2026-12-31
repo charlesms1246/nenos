@@ -3,7 +3,7 @@ import type { Seat } from "@nenos/client";
 import { buildClose, buildLoad, buildReturn, coSign, type Chain, STALE } from "./chain.ts";
 import { Quota, Refused, MAX_LEVELS } from "./limits.ts";
 import { fromBase } from "./money.ts";
-import type { LoadRequest, Store } from "./store.ts";
+import type { LoadRequest, Store, CardRow } from "./store.ts";
 import { checkPayment, partnerFee, quote, VibedError, type CardType, type Quote, type Vibed } from "./vibed.ts";
 
 export { Refused };
@@ -257,25 +257,23 @@ export class Loads {
 
   /**
    * Marks the cards of people who were taken out of their seat without going through us.
-   * shortcut: reads each seat on every sweep. Read them in groups when there are hundreds of cards.
    */
   async #findLeavers() {
-    for (const card of this.#d.store.cards({})) {
+    const { store, chain, page } = this.#d;
+    const leave = (card: CardRow) => store.startRemoval(card.org, card.seat, card.holderSeq, card.holder, [card.id]);
+    const held: CardRow[] = [];
+    for (const card of store.cards({})) {
       if (card.left) continue;
-      const leave = () => this.#d.store.startRemoval(card.org, card.seat, card.holderSeq, card.holder, [card.id]);
-      if (this.#d.store.removing(card.org, card.seat, card.holderSeq)) {
-        leave();
-        continue;
-      }
-      try {
-        const seat = await this.#d.chain.seat(card.org as Address, card.seat);
-        // This cannot be undone, and a node that is behind may show an earlier holder. The number only grows.
-        const left = seat.holderSeq > card.holderSeq || (seat.holderSeq === card.holderSeq && seat.holder === EMPTY);
-        if (left) leave();
-      } catch (e) {
-        this.#d.page(`cannot check who holds this card: ${(e as Error).message}`, card.id);
-      }
+      if (store.removing(card.org, card.seat, card.holderSeq)) leave(card);
+      else held.push(card);
     }
+    const seats = await chain.someSeats(held.map((card) => ({ org: card.org as Address, seat: card.seat })));
+    held.forEach((card, i) => {
+      const seat = seats[i];
+      if (!seat) return page("cannot check who holds this card: its seat was not found", card.id);
+      // This cannot be undone, and a node that is behind may show an earlier holder. The number only grows.
+      if (seat.holderSeq > card.holderSeq || (seat.holderSeq === card.holderSeq && seat.holder === EMPTY)) leave(card);
+    });
   }
 
   /** Runs one freeze or unfreeze of a card at a time, so that the last one asked for is the one that counts. */

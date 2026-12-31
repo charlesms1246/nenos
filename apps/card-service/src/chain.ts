@@ -7,7 +7,7 @@ import {
   type TransactionPartialSigner,
 } from "@solana/kit";
 import {
-  decodeLoadRecord, fetchAllSeat, fetchMaybeOrg, fetchOrg, fetchSeat, fetchSeatPath, findLoadRecordPda, findSeatPda, findUsdcAccount, getCloseLoadInstructionAsync, getLoadRecordDecoder, load,
+  decodeLoadRecord, fetchAllMaybeSeat, fetchAllSeat, fetchMaybeOrg, fetchOrg, fetchSeat, fetchSeatPath, findLoadRecordPda, findSeatPda, findUsdcAccount, getCloseLoadInstructionAsync, getLoadRecordDecoder, load,
   LOAD_RECORD_DISCRIMINATOR, NENOS_PROGRAM_ADDRESS, returnLoad, TooDeep,
   type LoadRecord, type Org, type Seat,
 } from "@nenos/client";
@@ -22,6 +22,8 @@ export interface Lifetime { blockhash: Blockhash; lastValidBlockHeight: bigint }
 export interface Chain {
   org(org: Address): Promise<Org | null>;
   seat(org: Address, seat: number): Promise<Seat>;
+  /** Many seats of any organisations with few requests, in the order asked. Null where there is none. */
+  someSeats(at: { org: Address; seat: number }[]): Promise<(Seat | null)[]>;
   /** The seat and all above it. Can be longer than the program's limit of levels: freezing must work there too. */
   seatPath(org: Address, seat: number): Promise<Seat[]>;
   seats(org: Address): Promise<Seat[]>;
@@ -80,6 +82,15 @@ export function rpcChain(rpc: Rpc<SolanaRpcApi>, mint: Address): Chain {
       return account.exists ? account.data : null;
     },
     seat: async (org, seat) => (await fetchSeat(rpc, await findSeatPda(org, seat), { commitment })).data,
+    async someSeats(at) {
+      const all = await Promise.all(at.map(({ org, seat }) => findSeatPda(org, seat)));
+      const found: (Seat | null)[] = [];
+      while (all.length) {
+        const page = await fetchAllMaybeSeat(rpc, all.splice(0, 100), { commitment });
+        found.push(...page.map((s) => (s.exists ? s.data : null)));
+      }
+      return found;
+    },
     async seatPath(org, seat) {
       try {
         return await fetchSeatPath(rpc, org, seat);

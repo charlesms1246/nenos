@@ -92,6 +92,7 @@ export async function company() {
   const chain: Chain = {
     async org(at) { const data = read(at); return data ? getOrgDecoder().decode(data) : null; },
     seat: (of, id) => seat(id, of),
+    someSeats: (at) => Promise.all(at.map((a) => seat(a.seat, a.org).catch(() => null))),
     age: async () => net.age,
     async seatPath(of, id) {
       const path = [await seat(id, of)];

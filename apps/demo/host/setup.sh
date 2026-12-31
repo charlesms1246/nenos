@@ -23,6 +23,14 @@ if [ -e SIGNER_KEY ] || [ -e DEMO_KEY ]; then
   mv /etc/nenos/env.new /etc/nenos/env
   rm SIGNER_KEY DEMO_KEY
 fi
+# A Solana node of our own. Its address holds a key, so it is kept like one. Without it the public node is used.
+if [ -e RPC_URL ]; then
+  chmod 600 RPC_URL
+  url="$(tr -d ' \r\n' < RPC_URL)"
+  [[ "$url" =~ ^https://[A-Za-z0-9./?=_-]+$ ]] || { echo "RPC_URL is not an address" >&2; exit 1; }
+  (umask 077; echo "SOLANA_RPC_URL=$url" > /etc/nenos/rpc)
+  rm RPC_URL
+fi
 [ -s /etc/nenos/env ] || { echo "SIGNER_KEY and DEMO_KEY are missing" >&2; exit 1; }
 
 # The free server has 1 GB of memory. This keeps a busy moment from stopping it.
@@ -59,9 +67,10 @@ Wants=network-online.target
 User=nenos
 WorkingDirectory=/opt/nenos
 EnvironmentFile=/etc/nenos/env
+EnvironmentFile=-/etc/nenos/rpc
 Environment=PATH=/opt/node/bin:/usr/bin:/bin DATA=/var/lib/nenos PORT=3000 HOST=127.0.0.1 TRUSTED_PROXIES=1
 Environment=SOLANA_RPC_URL=https://api.devnet.solana.com USDC_MINT=AE4KE6UtQam7D9Z82vqsa2b5cCY83DcBtGsqkLiuhVRe
-Environment=WORLDS_PER_DAY=35 WORLDS_READY=2
+Environment=WORLDS_PER_DAY=60 WORLDS_READY=3 FULL_SWEEP_SECONDS=60
 ExecStart=/opt/node/bin/node apps/demo/src/all.ts
 Restart=always
 RestartSec=10

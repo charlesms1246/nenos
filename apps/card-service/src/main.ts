@@ -12,7 +12,7 @@ import { Vibed } from "./vibed.ts";
 
 const MAINNET = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
 const QUICK_SWEEP = 3_000;
-const FULL_SWEEP = 15_000;
+const FULL_SWEEP = Number(process.env.FULL_SWEEP_SECONDS ?? 15) * 1000;
 
 function env(name: string): string {
   const value = process.env[name];

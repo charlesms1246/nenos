@@ -82,6 +82,7 @@ try {
   await start("card service", [file("apps/card-service/src/main.ts")], {
     ...chain, ...vibed, SIGNER_KEY_FILE: keyFile("SIGNER_KEY"), DATABASE_FILE: join(data, "cards.db"), SITE_NAME: "Nenos (test money)", PORT: `${at.cards}`,
     VIBED_WEBHOOK_SECRET: process.env.VIBED_WEBHOOK_SECRET || randomBytes(32).toString("hex"), PARTNER_FEE_BPS: process.env.PARTNER_FEE_BPS ?? "100",
+    FULL_SWEEP_SECONDS: process.env.FULL_SWEEP_SECONDS ?? "15",
   }, `${cards}/session`);
   await start("company maker", [file("apps/demo/src/main.ts")], {
     ...chain, ...vibed, CARD_SERVICE_URL: cards, BANK_KEY_FILE: keyFile("DEMO_KEY"), DEMO_FILE: join(kept, "demo.db"), ...(!real && { START_EMPTY: "1" }), // how many were made today is kept

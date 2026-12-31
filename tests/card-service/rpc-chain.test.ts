@@ -116,6 +116,9 @@ test("a load is landed only once finalized, and its record reads back", { timeou
   assert.equal((await chain.org(org))!.owner, authority.address);
   assert.equal(await chain.org(l.payAddress), null);
   assert.equal((await chain.seatPath(org, 0))[0]!.holder, holder.address);
+  // More than one request can hold, with a seat that does not exist in the middle.
+  const many = Array.from({ length: 150 }, (_, i) => ({ org: org as any, seat: i === 120 ? 7 : 0 }));
+  assert.deepEqual((await chain.someSeats(many)).map((s) => s?.holder ?? null), many.map((m) => (m.seat ? null : holder.address)));
 });
 
 test("unsent: unknown until its last block has passed, then dead, and sending it then fails", { timeout: 100_000 }, async () => {
