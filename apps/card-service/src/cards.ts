@@ -1,6 +1,6 @@
 import type { Address } from "@solana/kit";
 import { EMPTY, isAbove, standing, type Standing } from "./access.ts";
-import { STALE, type Chain } from "./chain.ts";
+import { glance, STALE, type Chain } from "./chain.ts";
 import { Refused } from "./limits.ts";
 import type { Loads } from "./loads.ts";
 import { fromBase } from "./money.ts";
@@ -9,15 +9,17 @@ import type { Vibed } from "./vibed.ts";
 
 const NOT_YOURS = "You are not allowed to do this.";
 
-/** Everything about a card except loading it. Who may do what is read from the chain each time. */
+/** Everything about a card except loading it. Who may do what is read from the chain each time, except where a card is only shown. */
 export class Cards {
   #d: { store: Store; vibed: Vibed; chain: Chain; loads: Loads };
   #store: Store;
   #vibed: Vibed;
+  #toShow: { store: Store; chain: Chain };
   constructor(deps: { store: Store; vibed: Vibed; chain: Chain; loads: Loads }) {
     this.#d = deps;
     this.#store = deps.store;
     this.#vibed = deps.vibed;
+    this.#toShow = { store: deps.store, chain: glance(deps.chain) };
   }
 
   /** The working card of the person who is in the seat now. */
@@ -29,13 +31,13 @@ export class Cards {
 
   /** What someone who was in this seat before bought. For those above, not for the person who left. */
   async past(org: Address, seat: number, holderSeq: number, wallet: Address) {
-    if (!isAbove(await standing(this.#d, org, seat, wallet))) throw new Refused(NOT_YOURS, 403);
+    if (!isAbove(await standing(this.#toShow, org, seat, wallet))) throw new Refused(NOT_YOURS, 403);
     const rows = this.#store.cards({ org, seat }).filter((c) => c.holderSeq === holderSeq);
     return { cards: await Promise.all(rows.map((row) => this.#show(row))) };
   }
 
   async view(org: Address, seat: number, wallet: Address) {
-    const s = await standing(this.#d, org, seat, wallet);
+    const s = await standing(this.#toShow, org, seat, wallet);
     if (!s.self && !isAbove(s)) throw new Refused(NOT_YOURS, 403);
     const row = this.#current(org, s);
     return row ? this.#show(row) : { card: null };

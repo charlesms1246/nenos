@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import { address, type Address } from "@solana/kit";
 import { isAbove, standing, type Access } from "./access.ts";
 import type { Cards } from "./cards.ts";
-import type { Chain } from "./chain.ts";
+import { glance, type Chain } from "./chain.ts";
 import type { Change, Changes } from "./changes.ts";
 import { Refused } from "./limits.ts";
 import type { Loads } from "./loads.ts";
@@ -106,7 +106,8 @@ export function createService(d: {
   access: Access; loads: Loads; cards: Cards; changes: Changes; store: Store; chain: Chain; webhookSecret: string;
   log: (line: string) => void;
 }): Server {
-  const { access, loads, cards, changes, store, chain } = d;
+  const { access, loads, cards, changes, store } = d;
+  const shown = glance(d.chain);
 
   async function route(req: IncomingMessage): Promise<unknown> {
     // Every name in our addresses is plain, so nothing needs decoding.
@@ -158,7 +159,7 @@ export function createService(d: {
     }
     if (path[0] === "loads" && path[1]) {
       const r = store.request(uuid(path[1]));
-      const s = r && (await standing({ chain, store }, r.org as Address, r.seat, me));
+      const s = r && (await standing({ chain: shown, store }, r.org as Address, r.seat, me));
       if (!r || !(s!.self || isAbove(s!))) throw new Refused("Unknown request.", 404);
       if (req.method === "GET" && path.length === 2) return showLoad(r);
       if (req.method === "POST" && path[2] === "submit") return showLoad(await loads.submit(r.id, me, bytes(body.tx, "The transaction")));
@@ -176,7 +177,7 @@ export function createService(d: {
         // Anyone who is above a debt's seat, or in it, may see it. The owner sees all.
         const owed = [];
         for (const o of store.owed(org)) {
-          const s = await standing({ chain, store }, org, o.seat, me);
+          const s = await standing({ chain: shown, store }, org, o.seat, me);
           if (s.self || isAbove(s)) owed.push({ requestId: o.requestId, seat: o.seat, amount: fromBase(o.amount), reason: o.reason });
         }
         return { owed };

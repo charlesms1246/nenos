@@ -266,3 +266,22 @@ test("card details are refused while the Solana node is behind", async () => {
   c.net.age = 0;
   assert.equal((await confirmed(c.member, member, 2, "reveal")).status, 200);
 });
+
+test("showing many cards reads the company once, and never decides about details or freezing from an old read", async () => {
+  const card = await c.card();
+  const [owner, member] = [await login(c.owner), await login(c.member)];
+  let reads = 0;
+  const { seats, seatPath } = c.chain;
+  c.chain.seats = async (org) => { reads++; return seats(org); };
+  c.chain.seatPath = async (org, seat) => { reads++; return seatPath.call(c.chain, org, seat); };
+  const url = `/orgs/${c.org}/seats/2`;
+  await Promise.all([0, 1, 2, 2].map((s) => call(owner, "GET", `/orgs/${c.org}/seats/${s}/card`)));
+  assert.equal((await call(member, "GET", `${url}/card`)).card.id, card);
+  assert.ok(reads <= 1, `${reads} reads`);
+  // Moved out this moment, straight on the chain.
+  await c.place(2, c.stranger.address);
+  assert.equal((await call(member, "POST", `${url}/freeze`)).status, 403);
+  assert.equal((await confirmed(c.member, member, 2, "reveal")).status, 403);
+  await new Promise((done) => setTimeout(done, 1050));
+  assert.equal((await call(member, "GET", `${url}/card`)).status, 403);
+});

@@ -43,6 +43,31 @@ export const STALE = 5 * 60_000;
 export const isUnsure = (e: unknown) =>
   (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError" || e instanceof TypeError)) || isSolanaError(e, SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR);
 
+function pathIn(all: Seat[], seat: number): Seat[] {
+  const path = [all[seat]!];
+  while (path.at(-1)!.seatId !== 0) {
+    if (path.length > all.length) throw new Error("the seats form a loop");
+    path.push(all[path.at(-1)!.parent]!);
+  }
+  return path;
+}
+
+/** The same chain for showing things only: a company's seats are read together and used for one second.
+ * Never for loads, changes, freezing or card details. */
+export function glance(chain: Chain): Chain {
+  const seen = new Map<string, { until: number; read: Promise<{ org: Org | null; seats: Seat[] }> }>();
+  const look = (org: Address) => {
+    for (const [key, { until }] of seen) if (until < Date.now()) seen.delete(key);
+    const known = seen.get(org);
+    if (known) return known.read;
+    const read = chain.org(org).then(async (o) => ({ org: o, seats: o ? await chain.seats(org) : [] }));
+    seen.set(org, { until: Date.now() + 1000, read });
+    read.catch(() => seen.delete(org));
+    return read;
+  };
+  return { ...chain, org: async (org) => (await look(org)).org, seatPath: async (org, seat) => pathIn((await look(org)).seats, seat) };
+}
+
 export function rpcChain(rpc: Rpc<SolanaRpcApi>, mint: Address): Chain {
   const commitment = "finalized";
   const recordAt = async (payAddress: Address, minContextSlot?: bigint) => {
@@ -60,13 +85,7 @@ export function rpcChain(rpc: Rpc<SolanaRpcApi>, mint: Address): Chain {
         return await fetchSeatPath(rpc, org, seat);
       } catch (e) {
         if (!(e instanceof TooDeep)) throw e;
-        const all = await this.seats(org);
-        const path = [all[seat]!];
-        while (path.at(-1)!.seatId !== 0) {
-          if (path.length > all.length) throw new Error("the seats form a loop");
-          path.push(all[path.at(-1)!.parent]!);
-        }
-        return path;
+        return pathIn(await this.seats(org), seat);
       }
     },
     async age() {
