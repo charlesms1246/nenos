@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { connection } from "next/server";
 import { DemoBar } from "../components/demo-bar.tsx";
+import { Wipe } from "../components/wipe.tsx";
 import Link from "next/link";
 import { demoOn } from "../lib/demo.ts";
 import { isDemoWallet } from "../lib/db.ts";
@@ -29,6 +30,7 @@ export default async function Layout({ children }: { children: React.ReactNode }
           <p><Link href="/proof">Check it yourself</Link> · <Link href="/check">Check an employee ID</Link></p>
         </footer>
         {demo && <DemoBar wallet={wallet} madeUp={wallet !== null && isDemoWallet(wallet)} at={Date.now()} />}
+        <Wipe />
       </body>
     </html>
   );

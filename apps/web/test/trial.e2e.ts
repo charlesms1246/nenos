@@ -270,3 +270,25 @@ test("a browser that cannot sign says so before anything is pressed", { timeout:
   await page.getByText("This browser cannot sign for the made-up people.").waitFor();
   assert.ok(await page.getByRole("button", { name: "Try it with test money" }).isDisabled());
 });
+
+test("the front page's motion stays away from those who do not want it, and a page change leaves nothing on top", { timeout: 60_000 }, async () => {
+  const calm = await on.visitor(), lively = await on.visitor();
+  await calm.emulateMedia({ reducedMotion: "reduce" });
+  for (const page of [calm, lively]) await page.goto(on.site);
+  const tall = (page: typeof calm) => page.locator(".hero").evaluate((e) => e.getBoundingClientRect().height / innerHeight);
+  assert.equal(Math.round(await tall(calm)), 1);
+  assert.equal(Math.round(await tall(lively)), 2);
+  // Every line of the receipt is there before anyone scrolls.
+  assert.equal(await calm.locator(".slip .checks > div").evaluateAll((rows) => rows.filter((e) => getComputedStyle(e).visibility === "visible").length), 3);
+  assert.equal(await calm.evaluate(() => document.getAnimations().length), 0);
+
+  const drawn = (page: typeof calm) => page.locator("canvas.wipe").evaluate((c: HTMLCanvasElement) => c.width > 0 && c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data.some((v) => v > 0));
+  for (const page of [calm, lively]) {
+    await page.getByRole("link", { name: "Check an employee ID" }).click();
+    await page.waitForURL("**/check");
+  }
+  assert.equal(await calm.locator("canvas.wipe").evaluate((c: HTMLCanvasElement) => c.width), 0);
+  assert.ok(await lively.locator("canvas.wipe").evaluate((c: HTMLCanvasElement) => c.width) > 0, "the pixels ran");
+  for (let i = 0; i < 40 && await drawn(lively); i++) await lively.waitForTimeout(100);
+  assert.equal(await drawn(lively), false);
+});

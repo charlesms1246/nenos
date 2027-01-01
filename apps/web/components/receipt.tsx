@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /** The trial company as a visitor finds it. In dollars, with what is still free this month. */
 const WHO = [
@@ -7,6 +7,20 @@ const WHO = [
   { name: "Dario", title: "Contractor", may: 100, chain: [["Contractor", 600, 84], ["Sales lead", 600, 317], ["Whole company", 1560, 587]], above: [["Maya, sales lead", 250], ["Priya, finance lead", 500]] },
   { name: "Tomasz", title: "Backend engineer", may: 220, chain: [["Backend engineer", 312, 207], ["Engineering lead", 700, 207], ["Whole company", 1560, 587]], above: [["Ines, engineering lead", 300], ["Priya, finance lead", 500]] },
 ] as { name: string; title: string; may: number; chain: [string, number, number][]; above: [string, number][] }[];
+
+/** A number whose digits roll to their place, first when it comes into view. */
+function Roll({ value }: { value: number }) {
+  const ref = useRef<HTMLSpanElement>(null), [away, setAway] = useState(false);
+  useEffect(() => {
+    const below = ref.current!.getBoundingClientRect().top > innerHeight;
+    if (!below) return; // already on the screen: nothing may jump
+    setAway(true);
+    const sight = new IntersectionObserver(([e]) => { if (e.isIntersecting) { setAway(false); sight.disconnect(); } }, { threshold: 0.6 });
+    sight.observe(ref.current!);
+    return () => sight.disconnect();
+  }, []);
+  return <span ref={ref} className="roll" aria-hidden="true">${[...String(value)].map((d, i, all) => <span key={all.length - i}><i style={{ transform: `translateY(-${away ? 0 : Number(d)}0%)` }}>{"0123456789".split("").map((n) => <b key={n}>{n}</b>)}</i></span>)}</span>;
+}
 
 /** Pick a person and an amount, and see what each limit says. An example: the real check runs on Solana. */
 export function Receipt() {
@@ -24,7 +38,7 @@ export function Receipt() {
           {WHO.map((o, i) => <button key={o.name} type="button" aria-pressed={i === who} onClick={() => setWho(i)}>{o.name}</button>)}
         </div>
         <label className="amount"><span className="unseen">Amount in dollars</span>
-          <output className="num">${amount}</output>
+          <output className="num"><span className="unseen">${amount}</span><Roll value={amount} /></output>
           <input type="range" min={10} max={500} step={10} value={amount} onChange={(e) => setAmount(Number(e.target.value))} />
         </label>
       </div>

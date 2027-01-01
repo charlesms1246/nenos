@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "../app/actions.ts";
@@ -43,12 +43,13 @@ export function DemoBar({ wallet, madeUp, at }: {
     if (row) row.scrollLeft = active.current!.offsetLeft - row.offsetLeft - 60;
   }, [demo, wallet]);
 
-  useEffect(() => {
+  // Before anything is painted: the trial can have begun since this page was opened.
+  useLayoutEffect(() => {
     const found = readDemo();
     if (found && wallet) void wallets().then((w) => w.registerDemo(found));
     setDemo(found);
     setOpen(sessionStorage.getItem(HIDDEN) === null);
-  }, []);
+  }, [wallet]);
   const org = demo?.org;
   useEffect(() => {
     if (!org || !open) return;

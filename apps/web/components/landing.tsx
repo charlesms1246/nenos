@@ -18,14 +18,15 @@ const DOES: [string, string][] = [
 export function Landing() {
   return (
     <div className="front">
-      <section className="hero">
+      <section className="hero"><div className="stage">
         <div className="pitch">
-          <h1>One company account. A card for everyone.</h1>
+          <h1><span>One company account.</span> <span>A card for everyone.</span></h1>
           <p>Budgets branch out from one USDC account on Solana. Before a dollar leaves, every limit above that person's virtual card is checked.</p>
           <TryIt />
         </div>
         <div className="sky"><Field /><p className="key-line"><span><i className="used" />loaded</span><span><i className="room" />free</span><span>1 pixel is $26</span></p></div>
-      </section>
+      </div></section>
+      <Dissolve to="paper" />
 
       <section className="band"><Receipt /></section>
 

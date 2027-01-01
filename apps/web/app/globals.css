@@ -190,7 +190,7 @@ html:has(.demo) { scroll-padding-bottom: 200px; }
 
 /* The front page. */
 main:has(.front) { max-width: none; padding: 0; } .top:has(+ main .front) { position: absolute; z-index: 2; left: 0; right: 0; }
-.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 100dvh; } .top:has(+ main .front) { background: var(--ink-2); }
+.stage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 100dvh; } .top:has(+ main .front) { background: var(--ink-2); }
 .pitch { display: grid; align-content: center; gap: 26px; padding: 110px 48px 56px max(24px, calc((100vw - 1360px) / 2)); }
 .pitch h1 { text-wrap: balance; font-size: clamp(33px, 4.1vw, 68px); line-height: .98; letter-spacing: -.05em; } .pitch > p { font-size: 18px; max-width: 32em; }
 .sky { position: relative; background: var(--ink); min-height: 480px; } .field { position: absolute; inset: 0; width: 100%; height: 100%; font-family: var(--code); }
@@ -200,7 +200,7 @@ main:has(.front) { max-width: none; padding: 0; } .top:has(+ main .front) { posi
 .dissolve { display: block; width: 100%; height: clamp(54px, 4.5vw, 86px); margin-bottom: -1px; } .to-ink { fill: var(--ink); } .to-paper { fill: var(--ground); background: var(--ink); }
 .tryout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 480px); gap: 48px 96px; align-items: center; }
 .ask-for { display: grid; gap: 22px; } .ask-for > p { font-size: 18px; max-width: 34em; }
-.amount { gap: 14px; } .amount output { font-size: clamp(96px, 13vw, 196px); line-height: .86; letter-spacing: -.07em; font-weight: 500; }
+.amount { gap: 14px; } .pitch h1 span { display: block; } .amount output { font-size: clamp(96px, 13vw, 196px); line-height: .86; letter-spacing: -.07em; font-weight: 500; }
 input[type=range]:not([type=checkbox], [type=radio]) { appearance: none; width: min(100%, 460px); height: 32px; padding: 0; border: 0; border-radius: 0; background: var(--dots); background-clip: content-box; cursor: ew-resize; }
 input[type=range]::-webkit-slider-thumb { appearance: none; width: 20px; height: 32px; background: var(--ink); border: 0; } input[type=range]::-moz-range-thumb { width: 20px; height: 32px; background: var(--ink); border: 0; border-radius: 0; }
 .slip { display: grid; gap: 16px; padding: 28px; background: var(--surface); font: 14px/1.5 var(--code); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), 96% 100%, 92% calc(100% - 8px), 88% 100%, 84% calc(100% - 8px), 80% 100%, 76% calc(100% - 8px), 72% 100%, 68% calc(100% - 8px), 64% 100%, 60% calc(100% - 8px), 56% 100%, 52% calc(100% - 8px), 48% 100%, 44% calc(100% - 8px), 40% 100%, 36% calc(100% - 8px), 32% 100%, 28% calc(100% - 8px), 24% 100%, 20% calc(100% - 8px), 16% 100%, 12% calc(100% - 8px), 8% 100%, 4% calc(100% - 8px), 0 100%); }
@@ -219,13 +219,43 @@ input[type=range]::-webkit-slider-thumb { appearance: none; width: 20px; height:
 .honest { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); gap: 56px 96px; } .honest ul { margin-top: 32px; display: grid; gap: 14px; font-size: 20px; letter-spacing: -.01em; } .honest ul + p { margin-top: 40px; } .honest li { display: flex; gap: 14px; } .honest li::before { content: ""; flex: none; width: 13px; height: 13px; margin-top: 9px; background: var(--add); }
 .own { display: grid; gap: 18px; align-content: start; } .own h2 { font-size: 26px; letter-spacing: -.03em; }
 @supports (animation-timeline: view()) { @media (prefers-reduced-motion: no-preference) {
-  .does li, .slip, .ask-for > *, .honest li, .band h2 { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 90%; } @keyframes rise { from { opacity: .25; transform: translateY(28px); } }
+  .does li, .ask-for > :not(h2), .honest li { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 90%; } @keyframes rise { from { opacity: .25; transform: translateY(28px); } }
+  .band h2 { animation: wipe steps(9) both; animation-timeline: view(); animation-range: entry 60% cover 26%; }
+  /* The receipt prints line by line, and the line being printed is lit. */
+  .slip { view-timeline: --slip; } .slip > *, .slip .checks > div { animation: stamp linear both; animation-timeline: --slip; animation-range: cover calc(14% + var(--n, 0) * 3.6%) cover calc(20% + var(--n, 0) * 3.6%); }
+  .slip > :nth-child(2) { --n: 1; } .slip > :nth-child(3) { --n: 2; } .slip .checks > :nth-child(1) { --n: 2; } .slip .checks > :nth-child(2) { --n: 3; } .slip .checks > :nth-child(3) { --n: 4; } .slip > :nth-child(4) { --n: 5; } .slip > :nth-child(5) { --n: 6; } .slip > :nth-child(6) { --n: 7; }
+  .slip .checks > div { animation: stamp linear both, print .28s steps(4) backwards; animation-timeline: --slip, auto; animation-range: cover calc(14% + var(--n) * 3.6%) cover calc(20% + var(--n) * 3.6%), normal; }
+  @keyframes stamp { 0% { visibility: hidden; clip-path: inset(0 0 100% 0); } 1% { visibility: visible; } 35%, 75% { clip-path: inset(-6px -10px); background: var(--ink); color: var(--on-ink); box-shadow: 0 0 0 10px var(--ink); } 76%, 100% { clip-path: inset(-10px); } }
+  .slip > .checks { animation-name: open; } @keyframes open { from { border-color: transparent; } }
+  /* Edges keep growing while they cross the screen. */
+  .dissolve { view-timeline: --edge; overflow: visible; } .dissolve path:not(:first-child) { animation: fly steps(8) both; animation-timeline: --edge; animation-range: cover 4% cover 38%; } .dissolve path:nth-child(3) { animation-range: cover 10% cover 50%; } .dissolve path:nth-child(4) { --far: -9px; animation-range: cover 16% cover 62%; }
+  @keyframes fly { from { opacity: 0; transform: translateY(var(--far, -5px)); } 20% { opacity: 1; } }
+  .shot { view-timeline: --shot; } .shot > svg { animation: drift linear both; animation-timeline: --shot; } @keyframes drift { from { transform: translateY(-9%) scale(1.2); } to { transform: translateY(9%) scale(1.2); } }
+  .shot img { animation: slide linear both; animation-timeline: --shot; animation-range: entry 0% cover 45%; } @keyframes slide { from { transform: translateY(70px); } }
 } }
 @media (max-width: 1000px) {
-  .hero, .tryout, .does, .honest { grid-template-columns: minmax(0, 1fr); } .hero { min-height: 0; } .pitch { padding: 120px 24px 48px; } .sky { min-height: 520px; } .band { padding-block: 88px; } .does h2 { position: static; }
+  .stage, .tryout, .does, .honest { grid-template-columns: minmax(0, 1fr); } .stage { min-height: 0; } .pitch { padding: 120px 24px 48px; } .sky { min-height: 520px; } .band { padding-block: 88px; } .does h2 { position: static; }
 }
 @media (max-width: 720px) { .shots { grid-template-columns: minmax(0, 1fr); } .shot { height: 400px; padding: 24px 0 0 24px; } .shot.phone { height: 520px; padding: 24px 40px 0; } .pitch { padding: 104px 16px 40px; } .band { padding: 72px 16px; } .sky { min-height: 440px; } .key-line { left: 16px; } .does ul { grid-template-columns: minmax(0, 1fr); gap: 36px; padding: 0; } .does li:nth-child(even) { translate: none; } .slip { padding: 22px 18px; font-size: 14px; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+
+/* The first screen opens line by line, then stays while the company spreads over it. */
+@keyframes wipe { from { clip-path: inset(0 0 100% 0); opacity: .3; } to { clip-path: inset(-.2em); } }
+.pitch h1 span, .pitch > p, .pitch > .try, .key-line { animation: wipe .5s steps(8) backwards; } .pitch h1 span + span { animation-delay: .16s; } .pitch > p { animation-delay: .34s; } .pitch > .try { animation-delay: .5s; } .key-line { animation-delay: 1.5s; }
+.hero + .dissolve { background: var(--ink); }
+@media (min-width: 1001px) and (prefers-reduced-motion: no-preference) {
+  .hero { height: 200dvh; } .stage { position: sticky; top: 0; height: 100dvh; } .sky { position: absolute; inset: 0; background: none; pointer-events: none; }
+  .key-line { left: calc(50% * (1 - var(--p, 0)) + 24px); } .hero.covered .pitch { visibility: hidden; }
+}
+@media (min-width: 1001px) and (prefers-reduced-motion: reduce) { .hero + .dissolve { display: none; } }
+.roll { display: flex; line-height: 1; } .roll > span { height: 1em; overflow-y: clip; } .roll i { display: block; font-style: normal; transition: transform .6s cubic-bezier(.2, .8, .2, 1); } .roll b { display: block; height: 1em; font: inherit; }
+.wipe { position: fixed; inset: 0; z-index: 9; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .bar i, .bar b { transition: width .5s steps(12); animation: fill .5s steps(12) backwards; } @keyframes fill { from { width: 0; } }
+  .button.primary { background-image: linear-gradient(var(--green), var(--green)); background-repeat: no-repeat; background-size: 0 100%; transition: background-size .24s steps(6), color .12s .06s, transform .1s; } .button.primary:hover:enabled { background: linear-gradient(var(--green), var(--green)) no-repeat 0 0 / 100% 100% var(--text); color: var(--ink); }
+  /* Opening the trial, or acting as someone else, loads a whole new page. */
+  @view-transition { navigation: auto; } ::view-transition-old(root) { animation: none; } ::view-transition-new(root) { animation: uncover .32s steps(8) both; mix-blend-mode: normal; } @keyframes uncover { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+}
 
 /* The page where anyone can check our claims. */
 .checked { max-width: 760px; } .halves, .evidence { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 20px; align-items: start; margin-bottom: 20px; }
