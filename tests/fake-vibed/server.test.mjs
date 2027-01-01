@@ -1,6 +1,9 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
 import http from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { sign, startFakeVibed } from "./server.mjs";
 
 let fake, hook, received, hookStatus;
@@ -335,4 +338,27 @@ test("the payment list hides pay_address by default; a quote can be falsified; r
   assert.equal((await get("/payments")).data[0].pay_address, p.pay_address);
   const { data } = await fake.control("/requests");
   assert.deepEqual([data[0].method, data[0].path, data[0].idempotency_key, data[0].status], ["POST", "/api/v1/payments", "z", 200]);
+});
+
+test("with a file, cards and payments under way go on after a restart, and a new one without it is empty", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "fake-vibed-")), file = join(dir, "vibed.bin");
+  const call = async (of, method, path, body) => (await fetch(of.url + path, { method, headers: { authorization: "Bearer vbd_test_x" }, body: body && JSON.stringify(body) })).json();
+  let one = await startFakeVibed({ port: 0, file, settings: { paid_ms: 60_000 } });
+  try {
+    const card = await one.control("/cards", { balance_usd: 25 });
+    const p = await call(one, "POST", "/payments", { type: "topup", card_id: card.id, amount_usd: 10 });
+    await one.control(`/payments/${p.id}/pay`, {});
+    await one.close();
+    one = await startFakeVibed({ port: 0, file, settings: { load_ms: 0 } });
+    for (let i = 0; i < 100 && (await call(one, "GET", `/payments/${p.id}`)).status !== "completed"; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.equal((await call(one, "GET", `/cards/${card.id}`)).balance_usd, 35);
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+    await one.close();
+    one = await startFakeVibed({ port: 0, file }); // once more: the money is not added again
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal((await call(one, "GET", `/cards/${card.id}`)).balance_usd, 35);
+    await one.close();
+    one = await startFakeVibed({ port: 0 });
+    assert.equal((await call(one, "GET", `/cards/${card.id}`)).error.code, "CARD_NOT_FOUND");
+  } finally { await one.close(); rmSync(dir, { recursive: true }); }
 });

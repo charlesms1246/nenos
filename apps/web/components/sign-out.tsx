@@ -1,4 +1,5 @@
 "use client";
-import { signOut } from "../app/actions.ts";
+import { logOut } from "../app/account/actions.ts";
+import { forgetAccount } from "../lib/demo-store.ts";
 
-export const SignOut = () => <button className="link" onClick={async () => { await signOut(); location.assign("/"); }}>Sign out</button>;
+export const SignOut = () => <button className="link" onClick={async () => { await logOut(); forgetAccount(); location.assign("/"); }}>Sign out</button>;

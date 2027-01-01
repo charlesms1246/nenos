@@ -71,6 +71,7 @@ export function Field() {
     const put = (x: number, y: number, colour: string) => { g.fillStyle = colour; g.fillRect(x * cell, y * cell, cell - 1, cell - 1); };
 
     function size() {
+      if (!seats.current[0]) return; // the page is being left
       const scale = Math.min(devicePixelRatio || 1, 2);
       w = canvas.clientWidth; h = canvas.clientHeight; cell = w < 560 ? 7 : 10; pinned = matchMedia(PINNED).matches; p = -1; scrolled();
       canvas.width = w * scale; canvas.height = h * scale;
@@ -120,7 +121,7 @@ export function Field() {
     }
     function run(time: number) {
       frame = requestAnimationFrame(run);
-      if (seen && (scrolled() || time - drawn > 33)) { drawn = time; draw(time); }
+      if (seats.current[0] && seen && (scrolled() || time - drawn > 33)) { drawn = time; draw(time); }
     }
     size();
     const watch = new ResizeObserver(size); watch.observe(canvas);

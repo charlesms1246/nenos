@@ -1,7 +1,7 @@
 const DAY = 86_400_000;
 /** Test companies for one internet connection. An office shares one. */
 export const A_DAY = 10;
-const seen = new Map<string, number[]>();
+const companies = new Map<string, number[]>();
 
 /**
  * What an address counts towards, and how many companies a day that may take. One IPv6 connection owns many networks:
@@ -14,8 +14,8 @@ function groupsOf(address: string, most: number): [string, number][] {
   return [[`${parts.slice(0, 3).join(":")}:${(parts[3] ?? "").slice(0, 2)}`, most], [parts.slice(0, 3).join(":"), most * 4]];
 }
 
-/** Kept in memory only, because an address says who someone is. */
-export function mayTake(address: string, now = Date.now(), most = A_DAY): boolean {
+/** Kept in memory only, because an address says who someone is. `seen`: what is being counted. */
+export function mayTake(address: string, now = Date.now(), most = A_DAY, seen = companies): boolean {
   for (const [key, times] of seen) if ((times.at(-1) ?? 0) < now - DAY) seen.delete(key);
   const groups = groupsOf(address, most).map(([key, limit]) => ({ key, limit, recent: (seen.get(key) ?? []).filter((t) => t >= now - DAY) }));
   if (groups.some((g) => g.recent.length >= g.limit)) return false;
@@ -24,7 +24,7 @@ export function mayTake(address: string, now = Date.now(), most = A_DAY): boolea
 }
 
 /** For a visitor who got none after all. */
-export const giveBack = (address: string) => groupsOf(address, 0).forEach(([key]) => seen.get(key)?.pop());
+export const giveBack = (address: string) => groupsOf(address, 0).forEach(([key]) => companies.get(key)?.pop());
 
 /**
  * The visitor's address. Each proxy adds the address it saw to the end, and a visitor can make up whatever stands before that.

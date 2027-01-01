@@ -1,12 +1,15 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { cookies, headers } from "next/headers";
 import { connection } from "next/server";
 import { DemoBar } from "../components/demo-bar.tsx";
+import { Preloader } from "../components/preloader.tsx";
 import { Wipe } from "../components/wipe.tsx";
 import Link from "next/link";
+import { getAccount } from "../lib/account.ts";
 import { demoOn } from "../lib/demo.ts";
 import { isDemoWallet } from "../lib/db.ts";
-import { getSession } from "../lib/service.ts";
+import { COOKIE, getSession } from "../lib/service.ts";
 import "./globals.css";
 
 const face = Geist({ subsets: ["latin"], variable: "--face" });
@@ -18,9 +21,12 @@ export default async function Layout({ children }: { children: React.ReactNode }
   await connection();
   const demo = demoOn();
   const wallet = demo ? (await getSession().catch(() => null))?.wallet ?? null : null;
+  // Only on arriving from elsewhere, and never over the screens of someone who is signed in.
+  const arrives = ["none", "cross-site", "same-site"].includes((await headers()).get("sec-fetch-site") ?? "") && !(await cookies()).has(COOKIE);
   return (
     <html lang="en" className={`${face.variable} ${mono.variable}`}>
       <body>
+        {arrives && <Preloader />}
         {children}
         <footer>
           {/* Said only once the site really runs against the sandbox. */}
@@ -29,7 +35,7 @@ export default async function Layout({ children }: { children: React.ReactNode }
             : "Runs on Solana devnet with test money. The virtual cards come from a stand-in for Vibed."}</p>
           <p><Link href="/proof">Check it yourself</Link> · <Link href="/check">Check an employee ID</Link>{demo && <> · <Link href="/terms">Terms</Link> · <Link href="/privacy">Privacy</Link></>}</p>
         </footer>
-        {demo && <DemoBar wallet={wallet} madeUp={wallet !== null && isDemoWallet(wallet)} at={Date.now()} />}
+        {demo && <DemoBar wallet={wallet} madeUp={wallet !== null && isDemoWallet(wallet)} at={Date.now()} account={(await getAccount()) !== null} />}
         <Wipe />
       </body>
     </html>

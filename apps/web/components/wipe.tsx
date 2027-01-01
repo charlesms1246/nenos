@@ -6,9 +6,9 @@ const CELL = 24, IN = 260, OUT = 380;
 /** Pages that people read. Between the screens they work in, nothing gets in the way. */
 const read = (path: string) => /^\/(proof|check|start|how-it-works|security|get-started|pitch|terms|privacy)?(\/|$)/.test(path);
 
-/** Pixels close over the canvas, and open again once `ready`, which gets the time gone by. Returns a way to stop. */
-export function flood(canvas: HTMLCanvasElement, ready: (gone: number) => boolean) {
-  const g = canvas.getContext("2d")!, began = performance.now(), wide = Math.ceil(innerWidth / CELL), high = Math.ceil(innerHeight / CELL);
+/** Pixels close over the canvas, and open again once `ready`, which gets the time gone by. Returns a way to stop. With `shut` they begin closed. */
+export function flood(canvas: HTMLCanvasElement, ready: (gone: number) => boolean, shut = false) {
+  const g = canvas.getContext("2d")!, began = performance.now() - (shut ? IN + 20 : 0), wide = Math.ceil(innerWidth / CELL), high = Math.ceil(innerHeight / CELL);
   let frame = 0, opens = 0;
   canvas.width = innerWidth; canvas.height = innerHeight;
   const order = Array.from({ length: wide * high }, (_, i) => {

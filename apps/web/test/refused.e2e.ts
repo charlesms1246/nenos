@@ -45,7 +45,7 @@ test("a load that Solana did not take stays on the member's page, says that noth
     await priya.getByRole("button", { name: "Change limits" }).click();
     await priya.getByLabel("Monthly limit").fill(amount);
     await priya.getByRole("button", { name: "Sign and save" }).click();
-    await priya.locator("dd", { hasText: `$${amount}.00` }).first().waitFor(CHANGE);
+    await priya.locator("dt", { hasText: "Monthly limit" }).locator("+ dd", { hasText: `$${amount}.00` }).waitFor(CHANGE); // other figures can be the same
   };
   await ask();
   await limit("60"); // while Maya looks at the price

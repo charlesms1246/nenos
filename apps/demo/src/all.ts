@@ -32,8 +32,10 @@ const keyFile = (name: string) => {
 const real = !!process.env.VIBED_API_KEY;
 const kept = need("DATA");
 mkdirSync(kept, { recursive: true });
-// The stand-in forgets its cards when it stops. Records about them would then point at nothing, so they start empty too.
-const data = real ? kept : mkdtempSync(join(tmpdir(), "nenos-demo-"));
+// The records belong to the cards of one supplier, so the stand-in's have a folder of their own.
+const data = real ? kept : join(kept, "stand-in");
+mkdirSync(data, { recursive: true, mode: 0o700 });
+
 
 const children: ReturnType<typeof spawn>[] = [];
 let ending = false;
@@ -42,7 +44,6 @@ function end(code: number) {
   ending = true;
   for (const child of children) child.kill();
   rmSync(secrets, { recursive: true, force: true });
-  if (!real) rmSync(data, { recursive: true, force: true });
   setTimeout(() => process.exit(code), 3000).unref();
   process.exitCode = code;
 }
@@ -78,7 +79,7 @@ try {
     await new Promise<void>((done, fail) => queue.once("error", fail).listen(at.vibed, "127.0.0.1", done));
     queue.unref();
   } else {
-    await start("stand-in for Vibed", [file("tests/fake-vibed/server.mjs")], { FAKE_VIBED_PORT: `${at.vibed}` }, `http://127.0.0.1:${at.vibed}/`);
+    await start("stand-in for Vibed", [file("tests/fake-vibed/server.mjs")], { FAKE_VIBED_PORT: `${at.vibed}`, FAKE_VIBED_FILE: join(data, "vibed.bin") }, `http://127.0.0.1:${at.vibed}/`);
     await fetch(`http://127.0.0.1:${at.vibed}/__control/settings`, { method: "POST", body: JSON.stringify({ activation_ms: 2000 }) });
   }
   await start("card service", [file("apps/card-service/src/main.ts")], {
@@ -87,7 +88,7 @@ try {
     FULL_SWEEP_SECONDS: process.env.FULL_SWEEP_SECONDS ?? "15",
   }, `${cards}/session`);
   await start("company maker", [file("apps/demo/src/main.ts")], {
-    ...chain, ...vibed, CARD_SERVICE_URL: cards, BANK_KEY_FILE: keyFile("DEMO_KEY"), DEMO_FILE: join(kept, "demo.db"), ...(!real && { START_EMPTY: "1" }), // how many were made today is kept
+    ...chain, ...vibed, CARD_SERVICE_URL: cards, BANK_KEY_FILE: keyFile("DEMO_KEY"), DEMO_FILE: join(data, "demo.db"), // how many were made today is kept
     DEMO_TOKEN, PORT: `${at.demo}`,
     WORLDS_PER_DAY: process.env.WORLDS_PER_DAY ?? "60", WORLDS_READY: process.env.WORLDS_READY ?? "3",
   }, demo);

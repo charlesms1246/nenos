@@ -47,6 +47,9 @@ const open = () => {
       id text primary key, org text not null, card text not null, purchase text not null, added_by text not null, type text not null, size integer not null,
       unique (org, card, purchase)
     ) strict;
+    create table if not exists account (name text primary key, proof text not null, keys text not null, made_at integer not null) strict;
+    create table if not exists login (token text primary key, name text not null, ends integer not null) strict;
+    create table if not exists moved (org text not null, month integer not null, seat integer not null, primary key (org, month, seat)) strict;
     create table if not exists push (id text primary key, wallet text not null, address text not null unique) strict;
     create table if not exists on_the_way (id text primary key, at integer not null) strict;
     create table if not exists told (id text not null, wallet text not null, at integer not null, primary key (id, wallet)) strict;
@@ -63,6 +66,7 @@ const open = () => {
   const forget = () => {
     db.prepare("update request set phone = null where phone is not null and created_at < ?").run(Date.now() - WAIT);
     db.prepare("delete from invite where ends < ?").run(Date.now());
+    db.prepare("delete from login where ends < ?").run(Date.now());
   };
   forget();
   setInterval(forget, 3_600_000).unref();
@@ -99,6 +103,13 @@ export const getPlacer = (org: string, seat: number, seq: number) =>
   (db().prepare("select placed_by from placement where org = ? and seat = ? and seq = ?").get(org, seat, seq) as { placed_by: string } | undefined)?.placed_by;
 export const savePlacer = (org: string, seat: number, seq: number, by: string) =>
   db().prepare("insert or ignore into placement values (?, ?, ?, ?)").run(org, seat, seq, by);
+
+/** Seats that a seat was moved away from or under in this month. */
+export const saveMoved = (org: string, month: number, seats: number[]) => {
+  for (const seat of seats) db().prepare("insert or ignore into moved values (?, ?, ?)").run(org, month, seat);
+};
+export const getMoved = (org: string, month: number) =>
+  new Set((db().prepare("select seat from moved where org = ? and month = ?").all(org, month) as { seat: number }[]).map((r) => r.seat));
 
 export interface LoadRow {
   id: string; org: string; seat: number; seq: number; needs_approval: number; on_card: string; total: string;
@@ -179,6 +190,22 @@ export const getDemo = (org: string) => db().prepare("select org, manager, next,
 /** One of the people we made up. A real person can sit in a made-up company too, with a wallet of their own. */
 export const getMadeUp = (wallet: string) => db().prepare("select org, name from made_up where wallet = ?").get(wallet) as { org: string | null; name: string | null } | undefined;
 export const isDemoWallet = (wallet: string) => !!getMadeUp(wallet);
+
+// ---- accounts of the public trial. `proof` and `token` are hashes, and only the person's password opens `keys`.
+export interface Account { name: string; proof: string; keys: string; made_at: number }
+export const findAccount = (name: string) => db().prepare("select * from account where name = ?").get(name) as unknown as Account | undefined;
+/** False when somebody else has this name. */
+export const addAccount = (a: Omit<Account, "made_at">) => db().prepare("insert or ignore into account values (?, ?, ?, ?)").run(a.name, a.proof, a.keys, Date.now()).changes === 1;
+export const saveLock = (name: string, proof: string, keys: string) => db().prepare("update account set proof = ?, keys = ? where name = ?").run(proof, keys, name);
+export function dropAccount(name: string) {
+  closeLogins(name);
+  db().prepare("delete from account where name = ?").run(name);
+}
+export const openLogin = (token: string, name: string, ends: number) => db().prepare("insert into login values (?, ?, ?)").run(token, name, ends);
+/** All of one person, or the one with this token. */
+export const closeLogins = (name: string | null, token: string | null = null) => db().prepare("delete from login where name = ? or token = ?").run(name, token);
+export const accountOf = (token: string) =>
+  db().prepare("select a.name, a.made_at from login l join account a on a.name = l.name where l.token = ? and l.ends > ?").get(token, Date.now()) as Pick<Account, "name" | "made_at"> | undefined;
 
 // ---- what people keep with a purchase
 /** All receipts of one company together. */

@@ -10,14 +10,13 @@ import { getStranded } from "../../lib/db.ts";
 import { openRemovals } from "../../lib/removal.ts";
 import { fewAtOnce } from "../../lib/few.ts";
 import { atGiftCardSeller } from "../../lib/gift-cards.ts";
-import { isAbove, type Company, type Seat } from "../../lib/company.ts";
+import { childrenOf, isAbove, type Company, type Seat } from "../../lib/company.ts";
 import { dollars, min, toUnits } from "../../lib/money.ts";
 import { getCard, getOwed } from "../../lib/service.ts";
 import { getViewer } from "../../lib/viewer.ts";
 
 export const metadata: Metadata = { title: "Company" };
 
-const childrenOf = (company: Company, id: number) => company.seats.filter((s) => s.parent === id);
 const inOrder = (company: Company, id = 0): Seat[] => [company.seats[id], ...childrenOf(company, id).flatMap((s) => inOrder(company, s.id))];
 
 const OWNER_COMMANDS = [
@@ -117,6 +116,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ org: s
                     <span className="budget">
                       <Bar limit={s.limit} spent={s.spent} scale={scale} closed={!s.open} />
                       <small>{dollars(s.spent)} loaded of {dollars(s.limit)}{promised > s.limit && `. Limits below add up to ${dollars(promised)}`}</small>
+                      {s.split && <small>own {dollars(s.split.own)}, team {dollars(s.split.team)}</small>}
                     </span>
                     <span className="left num">{s.open ? <><b>{dollars(s.left)}</b><small>{cap ? `left, capped by ${cap.title}` : "left"}</small></> : <><b>Closed</b><small>no loads</small></>}</span>
                   </Link>

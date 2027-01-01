@@ -52,7 +52,7 @@ test("a company from nothing, with the at-risk figure right at each step", { tim
   assert.deepEqual(await riskOf(owner), { cards: 0, canLeave: 50_000, owed: 0 }, "the month's limit is the lower figure");
 
   const lead = await on.enter("lead", leadKey);
-  await lead.waitForURL(home);
+  await lead.getByRole("heading", { name: "Hello, Lena" }).waitFor(); // signing in leads to the dashboard, here of someone with a wallet
   await lead.goto(`${home}/seats/0`);
   await addSeat(lead, "Designer", "300", "60");
   await addSeat(lead, "Art director", "400", "100", true);
@@ -60,7 +60,7 @@ test("a company from nothing, with the at-risk figure right at each step", { tim
   await place(lead, "Tariq Aziz", memberKey.address);
 
   const member = await on.enter("member", memberKey);
-  await member.waitForURL(home);
+  await member.getByRole("heading", { name: "Hello, Tariq" }).waitFor();
   const load = async (amount: string) => {
     await member.goto(`${home}/card`);
     await member.getByLabel(/amount on the card|Amount to put/).fill(amount);
@@ -111,4 +111,10 @@ test("a company from nothing, with the at-risk figure right at each step", { tim
   await lead.getByRole("button", { name: "Sign and move" }).click();
   await lead.locator(".crumbs", { hasText: "Art director" }).waitFor(CHANGE);
   assert.equal(await loaded(), kept);
+  // The seats above it, before and now, cannot tell their own loads from the team's this month.
+  for (const title of ["Art director"]) {
+    await lead.locator(".crumbs").getByRole("link", { name: title }).click();
+    await lead.getByText("cannot be told apart until").waitFor();
+    assert.equal(await lead.getByText("By the team below").count(), 0);
+  }
 });

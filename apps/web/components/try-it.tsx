@@ -47,6 +47,7 @@ export function TryIt() {
       <button className="button primary big" disabled={busy || !able} onClick={() => start(kept)}>{busy ? stage : kept ? "Go on with your test company" : "Try it with test money"}</button>
       {kept && !busy && <button className="link" onClick={() => start(null)}>Start again with a new company</button>}
       {able === false ? <p className="bad" role="status">This browser cannot sign for the made-up people. Open this page in a current version of Chrome, Edge, Firefox or Safari.</p> : <p className="muted" role="status">{busy ? "This runs on a public Solana test network, so it can take half a minute." : "No wallet and no sign-up. You get a made-up company and play everyone in it."}</p>}
+      {!busy && <p className="muted"><Link href="/signup">Sign up</Link> to come back to your company later, from any device.</p>}
       {error && <p className="bad" role="alert">{error}{full && <> Come back tomorrow, or see a live company on the <Link href="/proof">proof page</Link>.</>}</p>}
     </div>
   );

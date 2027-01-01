@@ -5,26 +5,20 @@ import { CardSecrets, FreezeButton } from "../../../components/card-tools.tsx";
 import { LoadCard, Watch } from "../../../components/load.tsx";
 import { Notices } from "../../../components/notices.tsx";
 import { Purchases } from "../../../components/purchases.tsx";
-import { Mark, Shell } from "../../../components/shell.tsx";
-import { approverOf, limitsOf, type Company } from "../../../lib/company.ts";
-import { getRequests, WAIT, type LoadRow } from "../../../lib/db.ts";
+import { Mark } from "../../../components/mark.tsx";
+import { Shell } from "../../../components/shell.tsx";
+import { limitsOf } from "../../../lib/company.ts";
 import { demoOn } from "../../../lib/demo.ts";
 import { lastDayText } from "../../../lib/last-day.ts";
+import { loadsOf, stateOf } from "../../../lib/loads.ts";
 import { dollars, toUnits } from "../../../lib/money.ts";
-import { getCard, FOLLOW, getLoad, MOVING, STATES, type Load } from "../../../lib/service.ts";
+import { getCard, FOLLOW, MOVING } from "../../../lib/service.ts";
 import { getViewer } from "../../../lib/viewer.ts";
 
 export const metadata: Metadata = { title: "My card" };
 
 /** Set when the site runs on a public test cluster. A local node has no page on the explorer. */
 const CLUSTER = process.env.SOLANA_CLUSTER === "devnet" ? "devnet" : null;
-
-function stateOf(company: Company, r: LoadRow & { load: Load | null }) {
-  if (!r.needs_approval) return STATES[r.load!.state];
-  if (r.declined_by) return `declined by ${r.declined_by}`;
-  if (r.created_at < Date.now() - WAIT) return "not answered in two days";
-  return `waiting for ${approverOf(company, r.seat, toUnits(r.total) ?? 0n)?.person ?? "a manager above"}`;
-}
 
 export default async function MyCard({ params, searchParams }: { params: Promise<{ org: string }>; searchParams: Promise<{ seat?: string }> }) {
   const { org } = await params;
@@ -35,8 +29,7 @@ export default async function MyCard({ params, searchParams }: { params: Promise
 
   const view = await getCard(org, seat.id).catch(() => null);
   const card = view?.card ?? null;
-  const rows = await Promise.all(getRequests(org, seat.id, seat.holderSeq).map(async (r) => ({ ...r, load: await getLoad(r.id).catch(() => null) })));
-  const shown = rows.filter((r) => r.needs_approval || (r.load && r.load.state !== "dropped" && (r.load.state !== "quoted" || r.load.signature))); // a quote without one was never signed
+  const { rows, shown } = await loadsOf(company, seat);
   const limits = limitsOf(company, seat);
 
   return (

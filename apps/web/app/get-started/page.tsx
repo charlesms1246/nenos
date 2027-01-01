@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { Shell } from "../../components/shell.tsx";
 import { SignIn } from "../../components/signin.tsx";
 import { TryIt } from "../../components/try-it.tsx";
+import { getAccount } from "../../lib/account.ts";
 import { demoOn } from "../../lib/demo.ts";
 import { getSession } from "../../lib/service.ts";
 import { REPO } from "../../lib/site.ts";
@@ -18,7 +19,7 @@ const OWN: [string, string][] = [
 
 export default async function GetStarted() {
   // Whoever is signed in has started: on to their company.
-  if (await getSession().catch(() => null)) redirect("/");
+  if (await getAccount() || await getSession().catch(() => null)) redirect("/dashboard");
   return (
     <Shell>
       <div className="lead"><h1>Get started</h1><p>Play a made-up company, or open your own seat.</p></div>

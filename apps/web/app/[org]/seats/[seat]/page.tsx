@@ -96,12 +96,14 @@ export default async function SeatPage({ params, searchParams }: { params: Promi
             <dl className="price">
               <dt>Monthly limit</dt><dd>{dollars(seat.limit)}</dd>
               <dt>Loaded this month, with fees</dt><dd>{dollars(seat.spent)}</dd>
+              {seat.split && <><dt>By this seat itself</dt><dd>{dollars(seat.split.own)}</dd><dt>By the team below</dt><dd>{dollars(seat.split.team)}</dd></>}
               <dt>Largest single load</dt><dd>{dollars(seat.signMax)}</dd>
               <dt>May add seats</dt><dd>{seat.canManage ? "Yes" : "No"}</dd>
               {seat.until && <><dt>Last day of {seat.person}</dt><dd>{new Date(seat.until - 1).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</dd></>}
               {view && <Suspense><OnCard view={view} /></Suspense>}
             </dl>
             {above && <Suspense><Freeze view={view!} org={org} seat={seat.id} /></Suspense>}
+            {below.length > 0 && !seat.split && <p className="muted">A seat was moved this month, so this seat's own loads and its team's cannot be told apart until {company.resets}.</p>}
             <p className="muted">The limit and what was loaded belong to the seat. They stay when the person changes.</p>
           </section>
           {below.length > 0 && (

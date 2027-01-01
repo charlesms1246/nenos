@@ -1,5 +1,5 @@
 /*
-Fake Vibed Cards API for tests. In memory, local only, no real money.
+Fake Vibed Cards API for tests. Local only, no real money. In memory, or kept in FAKE_VIBED_FILE, for the public demo.
 
   Run:   node tests/fake-vibed/server.mjs            (FAKE_VIBED_PORT, default 4010)
   Use:   import { startFakeVibed } from "./server.mjs"; const fake = await startFakeVibed({ port: 0 })
@@ -81,6 +81,8 @@ Our fee is charged on the load only, not on the card price ("on every card load"
 POST /cards and POST /cards/{id}/topup spend our own balance, are not used, and answer 404.
 */
 import http from "node:http";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { deserialize, serialize } from "node:v8";
 import { createHmac, generateKeyPairSync, randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
@@ -142,7 +144,8 @@ export function sign(rawBody, secret) {
   return createHmac("sha256", secret).update(rawBody).digest("hex");
 }
 
-export async function startFakeVibed({ port = 4010, settings = {} } = {}) {
+/** `file` keeps cards and payments over a restart, without the log of requests, events and webhooks still to be sent. */
+export async function startFakeVibed({ port = 4010, settings = {}, file } = {}) {
   let S; // all state
   let offset = 0;
   const now = () => Date.now() + offset;
@@ -159,6 +162,13 @@ export async function startFakeVibed({ port = 4010, settings = {} } = {}) {
     S.balance = micro(S.settings.balance_usd);
   }
   reset();
+  // Written before each answer, so that nobody is told of something that a crash then undoes.
+  function save() {
+    if (!file) return;
+    const { tasks, requests, events, next, faults, ...kept } = S;
+    writeFileSync(`${file}.new`, serialize(kept), { mode: 0o600 });
+    renameSync(`${file}.new`, file);
+  }
 
   // ---- clock and tasks
   const later = (ms, fn) => S.tasks.push({ at: now() + ms, fn });
@@ -167,7 +177,11 @@ export async function startFakeVibed({ port = 4010, settings = {} } = {}) {
     S.tasks.forEach((t, i) => { if (t.at <= until && (best < 0 || t.at < S.tasks[best].at)) best = i; });
     return best < 0 ? null : S.tasks.splice(best, 1)[0];
   }
-  const timer = setInterval(() => { for (let t; (t = takeDue(now())); ) t.fn(); }, 20);
+  const timer = setInterval(() => {
+    let ran = false;
+    for (let t; (t = takeDue(now())); ran = true) t.fn();
+    if (ran) save();
+  }, 20);
   async function advance(ms) {
     const target = now() + ms;
     for (;;) {
@@ -385,6 +399,17 @@ export async function startFakeVibed({ port = 4010, settings = {} } = {}) {
     finish(p, "completed");
   }
 
+  if (file && existsSync(file)) {
+    Object.assign(S, deserialize(readFileSync(file)), { settings: S.settings });
+    // What was under way goes on from where it stood. Cards being switched on are on by now.
+    for (const card of S.cards.values()) card.on = true;
+    for (const p of S.payments.values()) {
+      if (p.status === "waiting") later(Math.max(0, Date.parse(p.expires_at) - now()), () => p.status === "waiting" && finish(p, "expired"));
+      if (p.status === "paid") later(0, () => startCardStep(p));
+      if (p.status === "processing" && p.plan.outcome !== "stuck") later(0, () => settle(p));
+    }
+  }
+
   // ---- cards
   function getCard(id) {
     const card = S.cards.get(id);
@@ -589,6 +614,7 @@ export async function startFakeVibed({ port = 4010, settings = {} } = {}) {
       if (fault) answer = { status: fault.status, body: { error: { code: fault.code, message: "Forced by the test" } }, retryAfter: fault.retry_after };
       log.status = drop ? 0 : answer.status;
     }
+    if (req.method !== "GET") save();
     if (drop) return req.socket.destroy();
     const headers = { "content-type": "application/json", "cache-control": "no-store" };
     if (answer.retryAfter) headers["retry-after"] = String(answer.retryAfter);
@@ -614,6 +640,6 @@ export async function startFakeVibed({ port = 4010, settings = {} } = {}) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const fake = await startFakeVibed({ port: Number(process.env.FAKE_VIBED_PORT ?? 4010) });
+  const fake = await startFakeVibed({ port: Number(process.env.FAKE_VIBED_PORT ?? 4010), file: process.env.FAKE_VIBED_FILE });
   console.log(`Fake Vibed API: ${fake.url}\nControl:        ${fake.origin}/__control`);
 }

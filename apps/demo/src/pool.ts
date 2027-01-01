@@ -17,7 +17,7 @@ export class Pool {
   #failures = 0;
   #notBefore = 0;
 
-  constructor(o: { file: string; empty?: boolean; make: () => Promise<World>; ready?: number; perDay?: number; now?: () => number }) {
+  constructor(o: { file: string; make: () => Promise<World>; ready?: number; perDay?: number; now?: () => number }) {
     this.#make = o.make;
     this.#ready = o.ready ?? 3;
     this.#perDay = o.perDay ?? 60;
@@ -27,7 +27,6 @@ export class Pool {
       create table if not exists world (org text primary key, made_at integer not null, json text not null) strict;
       create table if not exists made (at integer not null) strict;
     `);
-    if (o.empty) this.#db.exec("delete from world");
   }
 
   #count = () => this.#db.prepare("select count(*) as n from world").get()!.n as number;

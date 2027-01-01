@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { signOut } from "../app/actions.ts";
+import { logOut } from "../app/account/actions.ts";
 import { clearDemo, readDemo } from "../lib/demo-store.ts";
 import type { DemoCompany, DemoPerson } from "../lib/demo.ts";
 
@@ -22,12 +22,14 @@ const STEPS: { as?: string; go?: string; at?: string; text: string }[] = [
 const CARD_ONLY = [2, 3, 5]; // seats without a team open on their own card
 const HIDDEN = "nenos-demo-steps";
 
-export function DemoBar({ wallet, madeUp, at }: {
+export function DemoBar({ wallet, madeUp, at, account }: {
   wallet: string | null;
   /** The signed-in person is one of the made-up ones. */
   madeUp: boolean;
   /** When the server made this page. It changes with every refresh, which is when the steps can have moved on. */
   at: number;
+  /** Logged in with a name and a password, so the company can be opened again. */
+  account: boolean;
 }) {
   const [demo, setDemo] = useState<DemoCompany | null | undefined>(undefined);
   const [step, setStep] = useState<number | null>(null);
@@ -67,8 +69,8 @@ export function DemoBar({ wallet, madeUp, at }: {
     return (
       <section className="demo" aria-label="Test wallet">
         <div className="inner"><div className="step">
-          <p>You can look around here. To sign as someone, go back to the tab where you started: only that tab has the test keys.</p>
-          <button className="button" onClick={async () => { await signOut(); location.assign("/"); }}>Start again here</button>
+          <p>You can look around here. {account ? "To sign as someone, log in again: this browser does not have your test keys any more." : "To sign as someone, go back to the tab where you started: only that tab has the test keys."}</p>
+          <button className="button" onClick={async () => { await logOut(); location.assign(account ? "/login" : "/"); }}>{account ? "Log in again" : "Start again here"}</button>
         </div></div>
       </section>
     );
@@ -123,7 +125,10 @@ export function DemoBar({ wallet, madeUp, at }: {
           </div>
           <span className="ends">
             {!open && <button className="link" onClick={() => show(true)}>Show the steps</button>}
-            <button className="link" onClick={() => ending.current?.showModal()}>End the trial</button>
+            {account ? <Link className="link" href="/account">Your account</Link> : <>
+              <Link className="link" href="/signup">Keep this company</Link>
+              <button className="link" onClick={() => ending.current?.showModal()}>End the trial</button>
+            </>}
           </span>
         </div>
         {error && <p role="alert">{error}</p>}
@@ -132,10 +137,10 @@ export function DemoBar({ wallet, madeUp, at }: {
     <dialog ref={ending} aria-label="End the trial?">
       <form method="dialog">
         <h2>End the trial?</h2>
-        <p>This test company cannot be opened again.</p>
+        <p>This test company cannot be opened again. To keep it, sign up first.</p>
         <div className="row end">
           <button className="button">Stay in the trial</button>
-          <button type="button" className="button primary" onClick={async () => { clearDemo(); await signOut(); location.assign("/"); }}>End the trial</button>
+          <button type="button" className="button primary" onClick={async () => { clearDemo(); await logOut(); location.assign("/"); }}>End the trial</button>
         </div>
       </form>
     </dialog>

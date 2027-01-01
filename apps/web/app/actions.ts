@@ -3,8 +3,9 @@ import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { isAddress } from "@solana/kit";
+import { monthOf } from "@nenos/client";
 import { approverOf, belongs, forgetCompany, getCompany, isAbove, rpc, short, type Company } from "../lib/company.ts";
-import { answerInvite, cleanName, dropInvite, dropPush, finishRemoval, getPush, getRemoval, getRequest, requestDeclined, requestSigned, saveAnswer, saveBought, saveDraft, savePerson, savePush, saveRemoval, saveRequest, saveTitle, useDraft } from "../lib/db.ts";
+import { answerInvite, cleanName, dropInvite, dropPush, finishRemoval, getPush, getRemoval, getRequest, requestDeclined, requestSigned, saveAnswer, saveBought, saveDraft, saveMoved, savePerson, savePush, saveRemoval, saveRequest, saveTitle, useDraft } from "../lib/db.ts";
 import { findBought, type Which } from "../lib/bought.ts";
 import { CATEGORIES } from "../lib/categories.ts";
 import { checkToSign, startCheck } from "../lib/check.ts";
@@ -198,7 +199,12 @@ export const startChange = async (org: string, change: Change) => result(async (
 
 /** `label` is the new seat's title or the new person's name. It is kept here, not on the chain. */
 export const submitChange = async (org: string, change: Change, id: string, tx: string, label?: string) => result(async () => {
+  const before = change.kind === "moveSeat" ? await getCompany(org) : null;
   const { signature } = await callService<{ signature: string }>("POST", `/changes/${uuid(id)}/submit`, { tx });
+  if (change.kind === "moveSeat") {
+    const old = before?.seats[change.seat]?.parent;
+    if (typeof old === "number" && before!.seats[change.newParent]) saveMoved(org, monthOf(Date.now()), [old, change.newParent]);
+  }
   await final(org, signature, tx);
   const name = cleanName(label);
   if (!name) return null;

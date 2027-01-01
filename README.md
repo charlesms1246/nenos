@@ -6,7 +6,7 @@ A company puts USDC in one account on Solana. Budgets branch out from it as a tr
 
 Small loads need nobody else. Larger ones go to the first person above who may sign for that much. Budgets belong to seats, so when people join, move or leave, the seat keeps its limit and the team below carries on.
 
-**[Try it with test money](https://nenos.charlesms.dev)**: no wallet and no sign-up. You get a made-up company and play everyone in it. In this public demo, a stand-in takes the place of Vibed.
+**[Try it with test money](https://nenos.charlesms.dev)**: no wallet and no sign-up. You get a made-up company and play everyone in it. Sign up with a name and a password to come back to it later. In this public demo, a stand-in takes the place of Vibed.
 
 > **Test money only.** The program runs on devnet and has not been audited. Do not put real money in it.
 

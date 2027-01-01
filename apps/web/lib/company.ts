@@ -3,8 +3,9 @@ import { cache } from "react";
 import { address, fetchEncodedAccounts, isAddress, type Address, type Base58EncodedBytes } from "@solana/kit";
 import { connect, findSeatPda, findUsdcAccount, getOrgDecoder, getSeatDecoder, MAX_LEVELS, monthOf, NENOS_PROGRAM_ADDRESS, timeOver } from "@nenos/client";
 import { limitName, manages } from "./above.ts";
-import { getNames, getOpenRemovals } from "./db.ts";
+import { getMoved, getNames, getOpenRemovals } from "./db.ts";
 import { min } from "./money.ts";
+import { ownAndTeam } from "./own.ts";
 import { share } from "./share.ts";
 
 export const NONE = address("11111111111111111111111111111111");
@@ -31,6 +32,8 @@ export interface Seat {
   path: number[];
   /** What can still leave the vault through this seat this month: the tightest limit on the path. */
   left: bigint;
+  /** `spent` taken apart: this seat itself, and the seats below. See ownAndTeam. */
+  split: { own: bigint; team: bigint } | null;
   title: string; person: string | null; badge: string;
 }
 export interface Company { org: string; name: string; owner: string; vault: string; balance: bigint; seats: Seat[]; resets: string }
@@ -72,12 +75,14 @@ export const getCompany = cache(async (org: string): Promise<Company | null> => 
     limit: s.limit, spent: s.month === month ? s.spent : 0n, signMax: s.signMax, canManage: s.canManage, active: s.active,
     until: s.holder === NONE || s.until === 0n ? null : Number(min(s.until, LAST_SECOND)) * 1000,
     ended: s.was === NONE ? null : { wallet: s.was, name: people.get(`${s.seatId}.${s.holderSeq}`) ?? short(s.was), until: s.until },
-    leaving: s.holder !== NONE && leaving.has(`${s.seatId}.${s.holderSeq}`), open: true, path: [], left: 0n,
+    leaving: s.holder !== NONE && leaving.has(`${s.seatId}.${s.holderSeq}`), open: true, path: [], left: 0n, split: null,
     title: titles.get(s.seatId) ?? `Seat ${s.seatId}`,
     person: s.holder === NONE ? null : people.get(`${s.seatId}.${s.holderSeq}`) ?? short(s.holder),
     badge: badgeOf(code, s.seatId, s.holderSeq),
   }));
+  const moved = getMoved(org, month);
   for (const seat of seats) {
+    seat.split = ownAndTeam(seats, seat.id, moved);
     for (let at: number | null = seat.id; at !== null; at = seats[at].parent) seat.path.push(at);
     const path = seat.path.map((id) => seats[id]);
     seat.open = path.every((s) => s.active);
@@ -92,6 +97,8 @@ export const limitsOf = (company: Company, seat: Seat) => seat.path.map((id) => 
   const { title, limit, spent } = company.seats[id];
   return { id, title: limitName(id, title), limit, spent };
 });
+
+export const childrenOf = (company: Company, id: number) => company.seats.filter((s) => s.parent === id);
 
 export const codeOf = (org: string) => org.slice(0, 4).toUpperCase();
 export const badgeOf = (code: string, seat: number, seq: number) => `${code}-${String(seat).padStart(4, "0")}.${seq}`;

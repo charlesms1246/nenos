@@ -282,13 +282,13 @@ test("the front page's motion stays away from those who do not want it, and a pa
   assert.equal(await calm.locator(".slip .checks > div").evaluateAll((rows) => rows.filter((e) => getComputedStyle(e).visibility === "visible").length), 3);
   assert.equal(await calm.evaluate(() => document.getAnimations().length), 0);
 
-  const drawn = (page: typeof calm) => page.locator("canvas.wipe").evaluate((c: HTMLCanvasElement) => c.width > 0 && c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data.some((v) => v > 0));
+  const drawn = (page: typeof calm) => page.locator("canvas.wipe:not(.parting)").evaluate((c: HTMLCanvasElement) => c.width > 0 && c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data.some((v) => v > 0));
   for (const page of [calm, lively]) {
     await page.getByRole("link", { name: "Check an employee ID" }).click();
     await page.waitForURL("**/check");
   }
-  assert.equal(await calm.locator("canvas.wipe").evaluate((c: HTMLCanvasElement) => c.width), 0);
-  assert.ok(await lively.locator("canvas.wipe").evaluate((c: HTMLCanvasElement) => c.width) > 0, "the pixels ran");
+  assert.equal(await calm.locator("canvas.wipe:not(.parting)").evaluate((c: HTMLCanvasElement) => c.width), 0);
+  assert.ok(await lively.locator("canvas.wipe:not(.parting)").evaluate((c: HTMLCanvasElement) => c.width) > 0, "the pixels ran");
   await lively.waitForTimeout(1000); // not before the first pixel is drawn
   for (let i = 0; i < 40 && await drawn(lively); i++) await lively.waitForTimeout(100);
   assert.equal(await drawn(lively), false);
@@ -296,7 +296,8 @@ test("the front page's motion stays away from those who do not want it, and a pa
 
 test("the navbar stays while the page scrolls and leads to every page, and the pitch turns with the keys", { timeout: 60_000 }, async () => {
   for (const width of [1440, 390]) {
-    const page = await on.visitor();
+    const page = await on.visitor(), errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
     await page.setViewportSize({ width, height: 800 });
     await page.goto(on.site);
     const bar = page.locator("header.top");
@@ -318,6 +319,38 @@ test("the navbar stays while the page scrolls and leads to every page, and the p
       await page.locator("footer").getByRole("link", { name, exact: true }).click();
       await page.getByRole("heading", { name, level: 1 }).waitFor();
     }
+    // Leaving the front page again and again, while its picture is being drawn.
+    for (let i = 0; i < 6; i++) {
+      await page.locator("header.top .brand").click();
+      await page.waitForURL(on.site + "/");
+      await page.waitForTimeout(150);
+      await page.locator("header.top").getByRole("link", { name: "Security" }).click();
+      await page.waitForURL("**/security");
+    }
+    assert.deepEqual(errors, []);
     await page.context().close();
   }
+});
+
+test("the first page opens by itself, once, and only for someone who arrives", { timeout: 60_000 }, async () => {
+  const page = await on.visitor(), cover = page.locator(".preloader");
+  await page.goto(on.site, { waitUntil: "commit" });
+  await cover.waitFor();
+  await cover.waitFor({ state: "detached", timeout: 6_000 });
+  await page.getByRole("button", { name: "Try it with test money" }).click({ trial: true });
+  await page.locator("header.top").getByRole("link", { name: "Security" }).click();
+  await page.waitForURL("**/security");
+  assert.equal(await cover.count(), 0);
+  const html = (site: string, cookie = "") => fetch(on.site, { headers: { "sec-fetch-site": site, ...(cookie && { cookie }) } }).then((r) => r.text());
+  assert.match(await html("none"), /class="preloader"/);
+  assert.doesNotMatch(await html("same-origin"), /class="preloader"/);
+  assert.doesNotMatch(await html("none", "nenos=someone"), /class="preloader"/);
+  // Without scripts the cover goes too.
+  const plain = await page.context().browser()!.newContext({ javaScriptEnabled: false }), still = await plain.newPage();
+  await still.goto(on.site);
+  await still.locator(".preloader").waitFor({ state: "hidden", timeout: 9_000 });
+  await plain.close();
+  // Every icon the page names is there.
+  for (const href of await page.locator("link[rel~=icon], link[rel=apple-touch-icon]").evaluateAll((all) => all.map((e) => (e as HTMLLinkElement).href))) assert.equal((await fetch(href)).status, 200, href);
+  assert.equal((await fetch(`${on.site}/favicon.ico`)).status, 200);
 });
