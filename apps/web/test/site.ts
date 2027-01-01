@@ -59,7 +59,7 @@ export async function startSite(shift: number, { empty = false, companies = 0, e
         window.addEventListener("wallet-standard:app-ready", (e: any) => register(e.detail));
         window.dispatchEvent(new CustomEvent("wallet-standard:register-wallet", { detail: register }));
       }, me.address as string);
-      await page.goto(site);
+      await page.goto(demo ? `${site}/get-started` : site);
       if (!demo) await page.getByRole("heading", { name: "Sign in to your company" }).waitFor();
       assert.ok(await page.getByText("Test money", { exact: true }).isVisible());
       await page.getByRole("button", { name: "Sign in with Test Wallet" }).click();

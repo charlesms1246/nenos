@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { demoOn } from "../lib/demo.ts";
+import { Links } from "./links.tsx";
 import { SignOut } from "./sign-out.tsx";
 
 /** A trunk with two seats branching from it. */
@@ -25,8 +27,9 @@ export function Shell({ org, name, here, person, card, approvals = null, childre
             {approvals !== null && <Link href={`/${org}/approvals`} aria-current={here === "approvals" ? "page" : undefined}>Approvals{approvals > 0 && <span className="count">{approvals}</span>}</Link>}
           </nav>
         )}
+        {!org && demoOn() && <Links />}
         <span className="test">Test money</span>
-        {person && <span className="me">{person} <SignOut /></span>}
+        {person && <span className="me"><span>{person}</span> <SignOut /></span>}
       </header>
       <main>{children}</main>
     </>

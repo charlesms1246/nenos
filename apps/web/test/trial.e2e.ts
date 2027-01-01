@@ -289,6 +289,35 @@ test("the front page's motion stays away from those who do not want it, and a pa
   }
   assert.equal(await calm.locator("canvas.wipe").evaluate((c: HTMLCanvasElement) => c.width), 0);
   assert.ok(await lively.locator("canvas.wipe").evaluate((c: HTMLCanvasElement) => c.width) > 0, "the pixels ran");
+  await lively.waitForTimeout(1000); // not before the first pixel is drawn
   for (let i = 0; i < 40 && await drawn(lively); i++) await lively.waitForTimeout(100);
   assert.equal(await drawn(lively), false);
+});
+
+test("the navbar stays while the page scrolls and leads to every page, and the pitch turns with the keys", { timeout: 60_000 }, async () => {
+  for (const width of [1440, 390]) {
+    const page = await on.visitor();
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(on.site);
+    const bar = page.locator("header.top");
+    for (const [name, path] of [["How it works", "how-it-works"], ["Security", "security"], ["Get started", "get-started"], ["Pitch", "pitch"]]) {
+      await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+      const box = (await bar.boundingBox())!;
+      assert.ok(box.y >= 0 && box.y < 30, `the navbar is at ${box.y} before ${name}`);
+      await bar.getByRole("link", { name }).click();
+      await page.waitForURL(`**/${path}`);
+      await page.locator("h1").first().waitFor();
+      assert.equal(await bar.getByRole("link", { name }).getAttribute("aria-current"), "page");
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} is wider than ${width}`);
+    }
+    await page.keyboard.press("ArrowRight");
+    await page.getByRole("heading", { name: "Company money is hard to hand out" }).waitFor();
+    await page.keyboard.press("ArrowLeft");
+    await page.getByRole("heading", { name: "One company account. A card for everyone." }).waitFor();
+    for (const name of ["Terms", "Privacy"]) {
+      await page.locator("footer").getByRole("link", { name, exact: true }).click();
+      await page.getByRole("heading", { name, level: 1 }).waitFor();
+    }
+    await page.context().close();
+  }
 });

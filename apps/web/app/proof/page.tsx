@@ -81,21 +81,6 @@ export default async function Proof({ searchParams }: { searchParams: Promise<{ 
         </section>
       ))}</div>
 
-      <section className="panel">
-        <h2>What none of this shows</h2>
-        <ul>
-          <li>Solana cannot tell Vibed's payment address from anybody else's. It only checks how much leaves, and who signed.</li>
-          <li>We do not control what a card buys, and cannot block a shop or a kind of purchase.</li>
-          <li>We cannot pull money back off a card.</li>
-        </ul>
-        <h3>Never tried</h3>
-        <ul>
-          <li>A real card from Vibed, or real money. In this version both are switched off.</li>
-          <li>An audit by somebody outside.</li>
-          <li>A wallet app such as Phantom or Solflare. Our tests sign with keys of their own.</li>
-          <li>Messages that Vibed sends to our service by itself, and one-time codes from Vibed. Its sandbox gave us neither.</li>
-        </ul>
-      </section>
     </Shell>
   );
 }

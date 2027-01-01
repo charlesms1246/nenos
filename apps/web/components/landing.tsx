@@ -2,7 +2,6 @@ import Link from "next/link";
 import { Dissolve, Scatter } from "./dissolve.tsx";
 import { Field } from "./field.tsx";
 import { Receipt } from "./receipt.tsx";
-import { SignIn } from "./signin.tsx";
 import { TryIt } from "./try-it.tsx";
 
 const DOES: [string, string][] = [
@@ -24,7 +23,7 @@ export function Landing() {
           <p>Budgets branch out from one USDC account on Solana. Before a dollar leaves, every limit above that person's virtual card is checked.</p>
           <TryIt />
         </div>
-        <div className="sky"><Field /><p className="key-line"><span><i className="used" />loaded</span><span><i className="room" />free</span><span>1 pixel is $26</span></p></div>
+        <div className="sky"><Field /></div>
       </div></section>
       <Dissolve to="paper" />
 
@@ -46,17 +45,10 @@ export function Landing() {
       </section>
       <Dissolve to="paper" />
 
-      <section className="band honest">
-        <div>
-          <h2>Three things we cannot do.</h2>
-          <ul>
-            <li>We cannot block a shop or a kind of purchase.</li>
-            <li>We cannot pull money back off a card.</li>
-            <li>We cannot prove that a payment address belongs to Vibed.</li>
-          </ul>
-          <p><Link href="/proof">See what was tested, and check it yourself</Link></p>
-        </div>
-        <div className="own"><h2>Already have a seat?</h2><SignIn /></div>
+      <section className="band next">
+        <h2>Play a company in a minute.</h2>
+        <p>Load a card, approve a larger load and replace a manager, with test money on Solana.</p>
+        <div className="row"><Link className="button primary big" href="/get-started">Get started</Link><Link className="button big" href="/how-it-works">See how it works</Link></div>
       </section>
     </div>
   );

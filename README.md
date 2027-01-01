@@ -34,6 +34,8 @@ A limit is given back only when USDC returns to the company account in the same 
 - It cannot pull money back off a card. Removing someone freezes their card.
 - It cannot prove that a payment address belongs to Vibed. A separate alarm compares every payment with Vibed's records and reports a mismatch after the money has moved.
 
+Not tried yet: a real card from Vibed or real money, a wallet app such as Phantom or Solflare (our tests sign with keys of their own), an audit by somebody outside, and messages or one-time codes that Vibed sends by itself, because its sandbox gave us neither.
+
 ## Parts
 
 | Folder | What it is |
